@@ -190,7 +190,10 @@ pub(in crate::rel99_admission) fn step_addition(
         if let Some(delivery) = addition.delivery.as_mut() {
             match delivery.acknowledgement.poll(
                 entry.identity,
-                addition.procedure.receipt().ok_or(AdmissionError::Phase)?,
+                addition
+                    .procedure
+                    .receipt()
+                    .ok_or(AdmissionError::phase())?,
                 now,
                 radio,
             ) {
@@ -343,7 +346,7 @@ impl Rel99Admission {
         radio: &mut CommonSignalling,
         receive: &mut DedicatedController,
     ) -> Result<ReceiveIdentity, AdmissionError> {
-        let entry = self.entry(previous).ok_or(AdmissionError::Identity)?;
+        let entry = self.entry(previous).ok_or(AdmissionError::identity())?;
         if entry.circuit_assignment.is_some()
             || entry.packet_assignment.is_some()
             || entry
@@ -351,7 +354,7 @@ impl Rel99Admission {
                 .addition()
                 .is_some_and(|addition| addition.assignment.is_some())
         {
-            return Err(AdmissionError::Phase);
+            return Err(AdmissionError::phase());
         }
         self.commit_addition_owner(previous, resources, radio, receive, NoMedia)
             .map_err(|error| match error {
@@ -370,14 +373,14 @@ impl Rel99Admission {
     ) -> Result<ReceiveIdentity, CommitFailure<M::Error>> {
         let entry = self
             .entry_mut(previous)
-            .ok_or(CommitFailure::Admission(AdmissionError::Identity))?;
+            .ok_or(CommitFailure::Admission(AdmissionError::identity()))?;
         if entry.pending.is_some() || entry.frame.is_some() {
-            return Err(CommitFailure::Admission(AdmissionError::Phase));
+            return Err(CommitFailure::Admission(AdmissionError::phase()));
         }
         let mut addition = entry
             .lifecycle
             .take_addition()
-            .ok_or(CommitFailure::Admission(AdmissionError::Phase))?;
+            .ok_or(CommitFailure::Admission(AdmissionError::phase()))?;
         let result = commit(entry, &mut addition, resources, radio, receive, media);
         *entry
             .lifecycle
@@ -394,29 +397,29 @@ impl Rel99Admission {
         radio: &mut CommonSignalling,
         now: ChipInstant,
     ) -> Result<bool, AdmissionError> {
-        let entry = self.entry_mut(identity).ok_or(AdmissionError::Identity)?;
+        let entry = self.entry_mut(identity).ok_or(AdmissionError::identity())?;
         let addition = entry
             .lifecycle
             .addition_mut()
-            .ok_or(AdmissionError::Phase)?;
+            .ok_or(AdmissionError::phase())?;
         if addition.phase != AdditionPhase::Committed || now.epoch != identity.ue.epoch {
-            return Err(AdmissionError::Phase);
+            return Err(AdmissionError::phase());
         }
         let TransmitProgress::Retired(outcome) = &mut addition.transmit else {
-            return Err(AdmissionError::Phase);
+            return Err(AdmissionError::phase());
         };
         let TransmitCommandOutcome::Retired {
             result: Ok(retired),
             ..
         } = outcome.as_mut()
         else {
-            return Err(AdmissionError::Phase);
+            return Err(AdmissionError::phase());
         };
         if !retired.submission.viable() {
             return Err(AdmissionError::Protocol);
         }
         if retired.submission.air_end().epoch != now.epoch {
-            return Err(AdmissionError::Identity);
+            return Err(AdmissionError::identity());
         }
         if !retired.submission.resolved() || now.index < retired.submission.air_end().index {
             return Ok(false);
@@ -434,11 +437,14 @@ impl Rel99Admission {
             }
             return Err(AdmissionError::Frame(FrameBuildError::Pool(rejected.error)));
         }
-        let accepted = addition.accepted.as_ref().ok_or(AdmissionError::Phase)?;
+        let accepted = addition.accepted.as_ref().ok_or(AdmissionError::phase())?;
         if !addition.receipt_released {
             match radio.release_additional_setup_receipt(
                 accepted,
-                addition.procedure.receipt().ok_or(AdmissionError::Phase)?,
+                addition
+                    .procedure
+                    .receipt()
+                    .ok_or(AdmissionError::phase())?,
             ) {
                 Ok(()) => addition.receipt_released = true,
                 Err(SignallingError::Capacity) => return Ok(false),
@@ -455,7 +461,7 @@ impl Rel99Admission {
             ResourceHandoff::Retired => (),
             prepared @ ResourceHandoff::Prepared(_) => {
                 addition.resources = prepared;
-                return Err(AdmissionError::Phase);
+                return Err(AdmissionError::phase());
             }
         }
         if let Some(assignment) = addition.assignment.as_ref() {
@@ -463,7 +469,7 @@ impl Rel99Admission {
                 return Ok(false);
             }
             if entry.additional_assignments.len() == entry.additional_assignments.capacity() {
-                return Err(AdmissionError::Capacity);
+                return Err(AdmissionError::capacity());
             }
         }
         let addition = entry
@@ -496,22 +502,22 @@ fn commit<M: MediaCommit>(
         || !matches!(addition.resources, ResourceHandoff::Prepared(_))
         || entry.resources.is_none()
     {
-        return Err(CommitFailure::Admission(AdmissionError::Phase));
+        return Err(CommitFailure::Admission(AdmissionError::phase()));
     }
     let accepted = addition
         .accepted
         .as_ref()
-        .ok_or(CommitFailure::Admission(AdmissionError::Phase))?;
+        .ok_or(CommitFailure::Admission(AdmissionError::phase()))?;
     let ReceiveProgress::Retired(rx) = &addition.receive else {
-        return Err(CommitFailure::Admission(AdmissionError::Phase));
+        return Err(CommitFailure::Admission(AdmissionError::phase()));
     };
     let TransmitProgress::Retired(tx) = &addition.transmit else {
-        return Err(CommitFailure::Admission(AdmissionError::Phase));
+        return Err(CommitFailure::Admission(AdmissionError::phase()));
     };
     let plan = addition
         .pool
         .as_ref()
-        .ok_or(CommitFailure::Admission(AdmissionError::Phase))?
+        .ok_or(CommitFailure::Admission(AdmissionError::phase()))?
         .plan()
         .clone();
     radio

@@ -766,7 +766,7 @@ fn wrong_request_scope_and_noncanonical_plan_cannot_replace_working_mapping() {
             &modification,
             mapping(&env, procedure, env.plan.clone())
         ),
-        Err(packet_rabs::Error::Identity)
+        Err(packet_rabs::Error::Identity(_))
     ));
     let mut foreign_key = env.key;
     foreign_key.generation = NonZeroU64::new(env.key.generation.get() + 1).unwrap();
@@ -781,7 +781,7 @@ fn wrong_request_scope_and_noncanonical_plan_cannot_replace_working_mapping() {
             &modification,
             mapping(&env, procedure, env.plan.clone())
         ),
-        Err(packet_rabs::Error::Identity)
+        Err(packet_rabs::Error::Identity(_))
     ));
     let noncanonical = Arc::new(
         CompiledRel99::new(
@@ -845,7 +845,7 @@ fn release_between_prepare_and_complete_revokes_the_old_commit_authority() {
         .unwrap();
     assert!(matches!(
         rabs.complete(ticket, release_authority, &mut env.receive),
-        Err(packet_rabs::Error::Identity)
+        Err(packet_rabs::Error::Identity(_))
     ));
     let radio = mapping(
         &env,
@@ -858,7 +858,7 @@ fn release_between_prepare_and_complete_revokes_the_old_commit_authority() {
         .unwrap();
     assert!(matches!(
         rabs.prepare(release_authority, &modification, radio),
-        Err(packet_rabs::Error::Identity)
+        Err(packet_rabs::Error::Identity(_))
     ));
     assert_eq!(rabs.requested(key), Some(&original));
     assert_eq!(rabs.sequence_state(key).unwrap().next_uplink, u16::MAX);
@@ -889,7 +889,7 @@ fn current_authority_cannot_cross_sessions_rabs_or_ticket_serials() {
     );
     assert!(matches!(
         rabs.prepare(foreign_authority, &modification, radio),
-        Err(packet_rabs::Error::Identity)
+        Err(packet_rabs::Error::Identity(_))
     ));
     let radio = mapping(
         &env,
@@ -903,7 +903,7 @@ fn current_authority_cannot_cross_sessions_rabs_or_ticket_serials() {
         .unwrap();
     assert!(matches!(
         rabs.complete(ticket, foreign_authority, &mut env.receive),
-        Err(packet_rabs::Error::Identity)
+        Err(packet_rabs::Error::Identity(_))
     ));
     assert!(
         core.session
@@ -931,7 +931,7 @@ fn current_authority_cannot_cross_sessions_rabs_or_ticket_serials() {
     );
     assert!(matches!(
         rabs.prepare(other_authority, &modification, radio),
-        Err(packet_rabs::Error::Identity)
+        Err(packet_rabs::Error::Identity(_))
     ));
     let other_authority = core
         .session
@@ -939,7 +939,7 @@ fn current_authority_cannot_cross_sessions_rabs_or_ticket_serials() {
         .unwrap();
     assert!(matches!(
         rabs.complete(ticket, other_authority, &mut env.receive),
-        Err(packet_rabs::Error::Identity)
+        Err(packet_rabs::Error::Identity(_))
     ));
     assert_eq!(rabs.requested(key), Some(&original));
     let setup = core.complete(&mut rabs, ticket, &mut env.receive).unwrap();
@@ -961,7 +961,7 @@ fn current_authority_cannot_cross_sessions_rabs_or_ticket_serials() {
         .unwrap();
     assert!(matches!(
         rabs.complete(ticket, replacement_authority, &mut env.receive),
-        Err(packet_rabs::Error::Identity)
+        Err(packet_rabs::Error::Identity(_))
     ));
     rabs.cancel(replacement).unwrap();
     uplink(&mut rabs, &env, b"authority preserved");

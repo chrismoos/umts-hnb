@@ -47,11 +47,11 @@ impl<T: Transport> CommonController<T> {
         let identity = self
             .radio
             .dedicated_route(request.key())
-            .ok_or(RabAdmissionError::Admission(AdmissionError::Identity))?;
+            .ok_or(RabAdmissionError::Admission(AdmissionError::identity()))?;
         let admission = self
             .admission
             .as_ref()
-            .ok_or(RabAdmissionError::Admission(AdmissionError::Phase))?;
+            .ok_or(RabAdmissionError::Admission(AdmissionError::phase()))?;
         let plan = admission
             .committed_radio(identity)
             .map_err(RabAdmissionError::Admission)?
@@ -60,7 +60,7 @@ impl<T: Transport> CommonController<T> {
         let receive = self
             .dedicated
             .as_mut()
-            .ok_or(RabAdmissionError::Admission(AdmissionError::Phase))?;
+            .ok_or(RabAdmissionError::Admission(AdmissionError::phase()))?;
         let mut report = PacketModificationStep::default();
         for item in &pending.assignment().setup {
             let rab = item.first.id.get();
@@ -88,7 +88,8 @@ impl<T: Transport> CommonController<T> {
                 Err(ModificationError::Packet(error)) => {
                     let code = if matches!(
                         error,
-                        crate::packet_rabs::Error::Mapping | crate::packet_rabs::Error::Unsupported
+                        crate::packet_rabs::Error::Mapping(_)
+                            | crate::packet_rabs::Error::Unsupported(_)
                     ) {
                         REQUEST_TYPE_NOT_SUPPORTED
                     } else {

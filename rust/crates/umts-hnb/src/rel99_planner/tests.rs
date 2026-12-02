@@ -501,7 +501,7 @@ fn mixed_new_rab_domains_are_rejected_before_rrc_construction() {
             &limits(),
             &policy(&[fixture::physical()])
         ),
-        Err(Error::Unsupported)
+        Err(Error::Unsupported(_))
     ));
 }
 
@@ -793,7 +793,7 @@ fn composition_capacity_and_duplicate_identities_fail_before_returning_a_plan() 
     ];
     assert!(matches!(
         plan_initial(&fixture::retained(), &rabs, &limits(), &policy(&physical)),
-        Err(Error::Identity)
+        Err(Error::Identity(_))
     ));
     let mut bounded = policy(&physical);
     bounded.maximum_combinations = count(2);
@@ -821,8 +821,52 @@ fn composition_capacity_and_duplicate_identities_fail_before_returning_a_plan() 
             &limits(),
             &policy(&physical)
         ),
-        Err(Error::Unsupported)
+        Err(Error::Unsupported(_))
     ));
+}
+
+#[test]
+fn every_failed_physical_candidate_is_reported_with_its_spreading_factor() {
+    let request = ps_request(PACKET_RATE);
+    let service = packet(&request, false);
+    let physical = [fixture::physical(), fixture::physical()];
+    let mut bounded = policy(&physical);
+    bounded.maximum_combinations = count(2);
+    let Err(Error::Candidates(failures)) = plan_initial(
+        &fixture::retained(),
+        &[rab(CnDomain::Ps, &request, Service::Packet(&service))],
+        &limits(),
+        &bounded,
+    ) else {
+        panic!("two failed candidates must both be reported");
+    };
+    assert_eq!(failures.len(), 2);
+    let text = format!("{failures:?}");
+    let sf = format!("SF{}x", physical[0].downlink_sf);
+    assert_eq!(text.matches(&sf).count(), 2, "{text}");
+    assert_eq!(text.matches("CombinationBudget").count(), 2, "{text}");
+}
+
+#[test]
+fn unsupported_rejection_names_the_failed_check_and_its_line() {
+    let request = ps_request(PACKET_RATE);
+    let mut oversized = packet(&request, false);
+    oversized.uplink.maximum_blocks = 32;
+    let physical = [fixture::physical()];
+    let error = plan_initial(
+        &fixture::retained(),
+        &[rab(CnDomain::Ps, &request, Service::Packet(&oversized))],
+        &limits(),
+        &policy(&physical),
+    )
+    .err()
+    .unwrap();
+    let text = format!("{error:?}");
+    assert!(
+        text.contains("packet profile block count exceeds the planner maximum")
+            && text.contains("rel99_planner/service.rs:"),
+        "{text}"
+    );
 }
 
 fn signalling() -> (crate::common_tx::CommonTx, CommonSignalling, UeKey) {
@@ -841,6 +885,137 @@ fn signalling() -> (crate::common_tx::CommonTx, CommonSignalling, UeKey) {
     fixture::send_capability_report(&mut radio, key, &mut peer);
     assert_eq!(radio.process_one(), Some(Ok(key)));
     (source, radio, key)
+}
+
+fn hsdpa_signalling_without_simultaneous_dch()
+-> (crate::common_tx::CommonTx, CommonSignalling, UeKey) {
+    use crate::signalling::tests as fixture;
+    use umts_rrc_schema::pdu_definitions as pdu;
+    let source = test_support::source(false);
+    let mut radio = fixture::controller(&source);
+    let key = fixture::establish(&mut radio, &source, 0);
+    radio
+        .request_capabilities(key, at(0), TransactionId::new(2).unwrap())
+        .unwrap();
+    let mut peer = fixture::peer(&source);
+    peer.enqueue(&fixture::COMPLETE).unwrap();
+    peer.publish_next(at(0), |_| Ok::<_, ()>(()))
+        .unwrap()
+        .unwrap();
+    let release5 = ie::UERadioAccessCapabilityV590ext {
+        dl_capability_with_simultaneous_hs_dschconfig: None,
+        pdcp_capability_r5_ext: ie::PDCPCapabilityR5Ext {
+            support_for_rfc3095_context_relocation: false,
+            max_hc_context_space: None,
+        },
+        rlc_capability_r5_ext: ie::RLCCapabilityR5Ext {
+            total_rlc_am_buffer_size: None,
+        },
+        physical_channel_capability: ie::PhysicalChannelCapabilityHspdschR5 {
+            fdd_hspdsch: ie::PhysicalChannelCapabilityHspdschR5FddHspdsch::supported(
+                ie::PhysicalChannelCapabilityHspdschR5FddHspdschSupported {
+                    hsdsch_physical_layer_category: ie::HSDSCHPhysicalLayerCategory(8),
+                    dummy: false,
+                    dummy2: false,
+                },
+            ),
+            tdd384_hspdsch: ie::PhysicalChannelCapabilityHspdschR5Tdd384Hspdsch::unsupported(()),
+            tdd128_hspdsch: ie::PhysicalChannelCapabilityHspdschR5Tdd128Hspdsch::unsupported(()),
+        },
+        multi_mode_rat_capability_v590ext: ie::MultiModeRATCapabilityV590ext {
+            support_of_utran_to_geran_nacc: false,
+        },
+    };
+    let mut information = capabilities::information();
+    let transport = &mut information
+        .ue_radio_access_capability
+        .as_mut()
+        .unwrap()
+        .transport_channel_capability;
+    transport.ul_trans_ch_capability.max_simultaneous_trans_chs = ie::MaxSimultaneousTransChsUL::e8;
+    transport.ul_trans_ch_capability.max_transmitted_blocks = ie::MaxTransportBlocksUL::tb8;
+    transport.ul_trans_ch_capability.max_number_of_tfc = ie::MaxNumberOfTFCUL::tfc64;
+    transport.dl_trans_ch_capability.max_simultaneous_trans_chs = ie::MaxSimultaneousTransChsDL::e8;
+    transport
+        .dl_trans_ch_capability
+        .max_received_transport_blocks = ie::MaxTransportBlocksDL::tb8;
+    transport.dl_trans_ch_capability.max_number_of_tfc = ie::MaxNumberOfTFCDL::tfc128;
+    information.v370_non_critical_extensions =
+        Some(pdu::UECapabilityInformationV370NonCriticalExtensions {
+            ue_capability_information_v370ext: pdu::UECapabilityInformationV370ext {
+                ue_radio_access_capability_v370ext: None,
+            },
+            v380_non_critical_extensions: Some(
+                pdu::UECapabilityInformationV370NonCriticalExtensionsV380NonCriticalExtensions {
+                    ue_capability_information_v380ext: pdu::UECapabilityInformationV380extIEs {
+                        ue_radio_access_capability_v380ext: None,
+                        dl_phys_ch_capability_fdd_v380ext: ie::DLPhysChCapabilityFDDV380ext {
+                            dummy: None,
+                        },
+                    },
+                    v3a0_non_critical_extensions: Some(
+                        pdu::UECapabilityInformationV370NonCriticalExtensionsV380NonCriticalExtensionsV3a0NonCriticalExtensions {
+                            ue_capability_information_v3a0ext: pdu::UECapabilityInformationV3a0extIEs {
+                                ue_radio_access_capability_v3a0ext: None,
+                            },
+                            later_non_critical_extensions: Some(
+                                pdu::UECapabilityInformationV370NonCriticalExtensionsV380NonCriticalExtensionsV3a0NonCriticalExtensionsLaterNonCriticalExtensions {
+                                    ue_capability_information_r3_add_ext: None,
+                                    v4b0_non_critical_extensions: Some(
+                                        pdu::UECapabilityInformationV370NonCriticalExtensionsV380NonCriticalExtensionsV3a0NonCriticalExtensionsLaterNonCriticalExtensionsV4b0NonCriticalExtensions {
+                                            ue_capability_information_v4b0ext: pdu::UECapabilityInformationV4b0ext {
+                                                ue_radio_access_capability_v4b0ext: None,
+                                            },
+                                            v590_non_critical_extensions: Some(
+                                                pdu::UECapabilityInformationV370NonCriticalExtensionsV380NonCriticalExtensionsV3a0NonCriticalExtensionsLaterNonCriticalExtensionsV4b0NonCriticalExtensionsV590NonCriticalExtensions {
+                                                    ue_capability_information_v590ext: pdu::UECapabilityInformationV590ext {
+                                                        ue_radio_access_capability_v3g0ext: None,
+                                                        ue_radio_access_capability_v590ext: Some(release5),
+                                                        ue_ratspecific_capability_v590ext: None,
+                                                    },
+                                                    v5c0_non_critical_extensions: None,
+                                                },
+                                            ),
+                                        },
+                                    ),
+                                },
+                            ),
+                        },
+                    ),
+                },
+            ),
+        });
+    fixture::send_capability_report_information(&mut radio, key, &mut peer, information);
+    assert_eq!(radio.process_one(), Some(Ok(key)));
+    (source, radio, key)
+}
+
+#[test]
+fn hsdpa_ue_without_simultaneous_dch_capability_gets_a_voice_bearer() {
+    let (_source, radio, key) = hsdpa_signalling_without_simultaneous_dch();
+    let report = radio.capabilities(key).unwrap();
+    assert!(matches!(
+        report.hsdpa(),
+        umts_rrc::capabilities::hsdpa::FddHsdpa::Supported(_)
+    ));
+    assert_eq!(report.simultaneous_dch(), None);
+    let config = umts_config::Deployment::parse(
+        include_str!("../../../../../config/defaults.yaml"),
+        include_str!("../../../../../config/example.yaml"),
+    )
+    .unwrap()
+    .config;
+    let configured = ConfiguredPolicy::new(&config).unwrap();
+    assert!(simultaneous::hsdpa(report, &configured.policy()));
+    let request = cs_request();
+    let selected = configured
+        .services()
+        .select(&[(CnDomain::Cs, &request)])
+        .unwrap();
+    let plan = configured
+        .plan_initial(key, &radio, selected.rabs())
+        .unwrap();
+    assert!(plan.setup().configuration().physical().downlink_sf >= 64);
 }
 
 #[test]

@@ -113,10 +113,10 @@ impl PreparedExisting {
             || !Arc::ptr_eq(self.setup.configuration(), plan.configuration())
             || !Arc::ptr_eq(self.profiles.plan(), plan)
         {
-            return Err(OwnerBuildError::Identity);
+            return Err(OwnerBuildError::identity());
         }
         if radio.dedicated_route(previous.ue) != Some(previous) {
-            return Err(OwnerBuildError::Phase);
+            return Err(OwnerBuildError::phase());
         }
         let activation = self.setup.activation();
         if settings.timing.downlink.time != activation.time()
@@ -128,7 +128,7 @@ impl PreparedExisting {
             || settings.timing.downlink_frame % CONNECTION_FRAME_MODULUS
                 != u64::from(activation.cfn())
         {
-            return Err(OwnerBuildError::Identity);
+            return Err(OwnerBuildError::identity());
         }
         radio
             .validate_retained_configuration(previous.ue, plan.configuration())
@@ -169,7 +169,7 @@ impl PreparedExisting {
                         .any(|rab| rab.bearers.contains(&endpoint.id().get()))
             })
         {
-            return Err(OwnerBuildError::Identity);
+            return Err(OwnerBuildError::identity());
         }
         let RadioOwners { receiver, transmit } = build_radio_owners(identity, plan, &settings)?;
         let pool = radio

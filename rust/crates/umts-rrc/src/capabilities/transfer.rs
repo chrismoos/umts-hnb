@@ -89,6 +89,13 @@ impl CapabilityReport {
     pub fn simultaneous_dch(&self) -> Option<super::hsdpa::SimultaneousDch> {
         self.simultaneous_dch
     }
+    /// TS 25.331 10.3.3.42 makes the IE optional outside INTER RAT HANDOVER INFO, so an
+    /// HSDPA UE may omit it. The lowest TS 25.306 Table 4.11-1 class is within every
+    /// HSDPA UE's capability.
+    pub fn simultaneous_dch_or_lowest(&self) -> super::hsdpa::SimultaneousDch {
+        self.simultaneous_dch
+            .unwrap_or(super::hsdpa::SimultaneousDch::Kbps32)
+    }
     pub fn hsdpa(&self) -> super::hsdpa::FddHsdpa {
         self.hsdpa
     }

@@ -537,7 +537,7 @@ fn canonical_plan_rejection_returns_the_original_request_without_staging() {
         .admission
         .begin_initial(request, &env.radio, &env.receive)
         .unwrap_err();
-    assert_eq!(rejected.error, AdmissionError::Configuration);
+    assert_eq!(rejected.error, AdmissionError::configuration());
     assert_eq!(pointer, std::ptr::from_ref(rejected.request.as_ref()));
     assert_eq!(env.receive.used_bearer_bytes(), 0);
     assert_eq!(env.radio.ledger.used(), used);
@@ -755,7 +755,7 @@ fn cancelling_a_retired_admission_cannot_resurrect_released_pool_state() {
     until(&mut env, AdmissionPhase::Retired, at(0));
     assert_eq!(
         env.admission.cancel(env.identity),
-        Err(AdmissionError::Phase)
+        Err(AdmissionError::phase())
     );
     step(&mut env, at(0));
     assert_eq!(
@@ -800,7 +800,7 @@ fn a_same_identity_pool_from_another_ledger_cannot_substitute_the_cell_lease() {
         .admission
         .begin_initial(request, &env.radio, &env.receive)
         .unwrap_err();
-    assert_eq!(rejected.error, AdmissionError::Identity);
+    assert_eq!(rejected.error, AdmissionError::identity());
     assert_eq!(env.receive.used_bearer_bytes(), 0);
     rejected.request.pool.retire(&mut ledger).unwrap();
     env.radio.retire_frame_pool(original).unwrap();
@@ -830,7 +830,7 @@ fn the_same_driver_cannot_substitute_another_tx_command_runtime() {
     let rejected = foreign
         .begin_initial(request, &env.radio, &env.receive)
         .unwrap_err();
-    assert_eq!(rejected.error, AdmissionError::Identity);
+    assert_eq!(rejected.error, AdmissionError::identity());
     assert_eq!(env.receive.used_bearer_bytes(), 0);
     env.radio.retire_frame_pool(rejected.request.pool).unwrap();
 }
@@ -884,6 +884,6 @@ fn worker_closure_retains_unreturned_transmitter_ownership_and_pool_charge() {
     assert_eq!(env.receive.used_bearer_bytes(), 0);
     assert!(matches!(
         env.admission.take_retired(env.identity),
-        Err(AdmissionError::Phase)
+        Err(AdmissionError::Phase(_))
     ));
 }

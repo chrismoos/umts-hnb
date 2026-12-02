@@ -95,14 +95,14 @@ impl SecondaryRadioResources {
         scrambling_code: umts_dsp::scrambling::PrimaryScramblingCode,
     ) -> Result<Self, Error> {
         if scrambling_code == primary_cell.primary_code() {
-            return Err(Error::Configuration);
+            return Err(Error::configuration());
         }
         let mut resources =
             RadioResources::new(epoch, primary_cell, std::num::NonZeroUsize::MIN, 0..=0)?;
         resources.primary = scrambling_code.index();
         resources.lends_data_codes = false;
         resources.occupied.fill(false);
-        let pilot = OvsfCode::new(256, 0).map_err(|_| Error::Configuration)?;
+        let pilot = OvsfCode::new(256, 0).map_err(|_| Error::configuration())?;
         resources.occupied[leaves(pilot)].fill(true);
         Ok(Self { resources })
     }
@@ -159,7 +159,7 @@ mod secondary_tests {
         let rejected = primary
             .release_hsdpa(lease)
             .expect_err("different carrier owner");
-        assert_eq!(rejected.error, Error::Identity);
+        assert_eq!(rejected.error, Error::identity());
         assert!(secondary.resources.release_hsdpa(rejected.lease).is_ok());
         assert_eq!(primary.outstanding(), 1);
         assert!(primary.release_hsdpa(primary_lease).is_ok());
@@ -256,12 +256,12 @@ impl RadioResources {
     ) -> Result<HsdpaCodeLease, Error> {
         if data_count.get() > MAX_DATA_CODES || usize::from(control_count.get()) > MAX_CONTROL_CODES
         {
-            return Err(Error::Configuration);
+            return Err(Error::configuration());
         }
         if self.hsdpa.is_some() {
-            return Err(Error::Capacity);
+            return Err(Error::capacity());
         }
-        let serial = self.next.ok_or(Error::Capacity)?;
+        let serial = self.next.ok_or(Error::capacity())?;
         for first_data in (1..=DATA_SF as u8 - data_count.get()).rev() {
             let mut codes = HsdpaCodeSet {
                 first_data,
@@ -313,7 +313,7 @@ impl RadioResources {
                 codes,
             });
         }
-        Err(Error::Capacity)
+        Err(Error::capacity())
     }
 
     /// All shared-pool users and queued radio samples must retire before these codes are reused.
@@ -321,7 +321,7 @@ impl RadioResources {
     pub fn release_hsdpa(&mut self, lease: HsdpaCodeLease) -> Result<(), HsdpaReleaseError> {
         if lease.owner != self.owner || self.hsdpa != Some(lease.serial) {
             return Err(HsdpaReleaseError {
-                error: Error::Identity,
+                error: Error::identity(),
                 lease,
             });
         }

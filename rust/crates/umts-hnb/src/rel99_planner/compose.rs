@@ -92,7 +92,9 @@ impl Composition {
             || policy.maximum_blocks == 0
             || policy.maximum_blocks > MAX_SIGNALLING_BLOCKS
         {
-            return Err(Error::Capacity);
+            return Err(Error::capacity(
+                "retained SRB count or signalling block limit out of range",
+            ));
         }
         let mut result = Self {
             groups: Vec::new(),
@@ -124,7 +126,9 @@ impl Composition {
                     old.downlink_pdu_bits
                 };
             if uplink_bits == 0 || downlink_bits == 0 {
-                return Err(Error::Unsupported);
+                return Err(Error::unsupported(
+                    "retained bearer has no PDU size and no UM default size",
+                ));
             }
             let id = match sizes
                 .iter()
@@ -210,10 +214,10 @@ impl Composition {
     fn transport_ids(&mut self) -> Result<(u8, u8), Error> {
         let uplink = (1..=MAX_TRANSPORT)
             .find(|id| !self.used_ul_transport.contains(id))
-            .ok_or(Error::Capacity)?;
+            .ok_or_else(|| Error::capacity("no free uplink transport channel id"))?;
         let downlink = (1..=MAX_TRANSPORT)
             .find(|id| !self.used_dl_transport.contains(id))
-            .ok_or(Error::Capacity)?;
+            .ok_or_else(|| Error::capacity("no free downlink transport channel id"))?;
         self.used_ul_transport.insert(uplink);
         self.used_dl_transport.insert(downlink);
         Ok((uplink, downlink))
@@ -221,7 +225,7 @@ impl Composition {
     fn bearer_id(&mut self) -> Result<u8, Error> {
         let id = (FIRST_USER_BEARER..=MAX_BEARER)
             .find(|id| !self.used_rb.contains(id))
-            .ok_or(Error::Capacity)?;
+            .ok_or_else(|| Error::capacity("no free radio bearer id"))?;
         self.used_rb.insert(id);
         Ok(id)
     }
@@ -340,7 +344,11 @@ impl Composition {
                 } else {
                     ul.formats()
                         .position(|format| format.rlc_bits == size && format.blocks == 1)
-                        .ok_or(Error::Capacity)?
+                        .ok_or_else(|| {
+                            Error::capacity(
+                                "no single-block uplink format matches a circuit subflow size",
+                            )
+                        })?
                 };
             }
             group.uplink.push(ul);
@@ -526,7 +534,7 @@ impl Composition {
         let bits = format
             .transport_bits(multiplexed)
             .checked_mul(usize::from(format.blocks))
-            .ok_or(Error::Capacity)?;
+            .ok_or_else(|| Error::capacity("transport format bit count overflow"))?;
         Ok(TransportUsage::transport(
             channel.coding,
             bits,
@@ -636,7 +644,7 @@ impl Composition {
                 .len()
                 .checked_mul(choices.len())
                 .filter(|count| *count <= limit)
-                .ok_or(Error::Capacity)?;
+                .ok_or_else(|| Error::capacity("TFCS row count exceeds the combination limit"))?;
             let mut next = Vec::with_capacity(count);
             let mut append = |old: &ProductRow, choice: &Combination, choice_active: bool| {
                 next.push(join_row(old, choice, direction, gain, choice_active));

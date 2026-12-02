@@ -683,7 +683,7 @@ fn managed_release_with(
             crate::dedicated_controller::DedicatedReleaseError::Release(
                 crate::dedicated_bearers::MappingReleaseError::Cleanup(
                     crate::rel99_admission::MediaReleaseError::Resources(
-                        crate::radio_resources::Error::Identity
+                        crate::radio_resources::Error::Identity(_)
                     )
                 )
             )
@@ -848,7 +848,7 @@ fn managed_release_with(
             env.admission
                 .finish_release(successor, &mut foreign_resources, now),
             Err(crate::rel99_admission::AdmissionError::Resources(
-                crate::radio_resources::Error::Identity
+                crate::radio_resources::Error::Identity(_)
             ))
         ));
         assert!(

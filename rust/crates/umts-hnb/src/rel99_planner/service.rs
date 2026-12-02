@@ -135,22 +135,48 @@ pub(super) fn validate_circuit(
     profile: &CircuitProfile,
 ) -> Result<(), Error> {
     contract(requirements, &profile.contract)?;
-    if requirements.domain != CnDomain::Cs
-        || requirements.user_plane.mode != Mode::PredefinedSdu
-        || requirements.user_plane.version_mask() & profile.versions == 0
-        || profile.subflows.len() != profile.contract.subflows.len()
-        || profile.supported_formats.is_empty()
-        || profile.supported_formats.len() > MAX_COMBINATIONS
-        || profile
-            .supported_formats
-            .iter()
-            .any(|row| row.len() != profile.subflows.len())
-        || profile
-            .contract
-            .maximum_transfer_delay_ms
-            .is_some_and(|delay| delay < interval_ms(profile.interval))
+    if requirements.domain != CnDomain::Cs {
+        return Err(Error::unsupported(
+            "circuit profile selected for a non-CS RAB",
+        ));
+    }
+    if requirements.user_plane.mode != Mode::PredefinedSdu {
+        return Err(Error::unsupported(
+            "CS RAB user plane mode is not support-mode for predefined SDU sizes",
+        ));
+    }
+    if requirements.user_plane.version_mask() & profile.versions == 0 {
+        return Err(Error::unsupported(
+            "CS RAB offers no Iu UP version supported by the circuit profile",
+        ));
+    }
+    if profile.subflows.len() != profile.contract.subflows.len() {
+        return Err(Error::unsupported(
+            "circuit profile subflow count differs from the RAB subflow count",
+        ));
+    }
+    if profile.supported_formats.is_empty() || profile.supported_formats.len() > MAX_COMBINATIONS {
+        return Err(Error::unsupported(
+            "circuit profile has no SDU format combinations or too many",
+        ));
+    }
+    if profile
+        .supported_formats
+        .iter()
+        .any(|row| row.len() != profile.subflows.len())
     {
-        return Err(Error::Unsupported);
+        return Err(Error::unsupported(
+            "circuit profile SDU format row width differs from its subflow count",
+        ));
+    }
+    if profile
+        .contract
+        .maximum_transfer_delay_ms
+        .is_some_and(|delay| delay < interval_ms(profile.interval))
+    {
+        return Err(Error::unsupported(
+            "RAB transfer delay is shorter than the circuit profile TTI",
+        ));
     }
     for (coding, contract) in profile.subflows.iter().zip(&profile.contract.subflows) {
         if !detection(coding.uplink, contract.delivery)
@@ -223,11 +249,18 @@ pub(super) fn validate_packet(
     profile: &PacketProfile,
 ) -> Result<[u16; 2], Error> {
     contract(requirements, &profile.contract)?;
-    if requirements.domain != CnDomain::Ps
-        || requirements.user_plane.mode != Mode::Transparent
-        || profile.contract.subflows.len() != 1
-    {
-        return Err(Error::Unsupported);
+    if requirements.domain != CnDomain::Ps {
+        return Err(Error::unsupported(
+            "packet profile selected for a non-PS RAB",
+        ));
+    }
+    if requirements.user_plane.mode != Mode::Transparent {
+        return Err(Error::unsupported(
+            "PS RAB user plane mode is not transparent",
+        ));
+    }
+    if profile.contract.subflows.len() != 1 {
+        return Err(Error::unsupported("PS RAB has more than one SDU subflow"));
     }
     let (header, maximum_sdu) = match (&profile.rlc, profile.policy) {
         (Rel99Rlc::Acknowledged { downlink, .. }, UserRlcPolicy::Acknowledged { limits, .. }) => {
@@ -247,7 +280,11 @@ pub(super) fn validate_packet(
                 .get()
                 .min(downlink.maximum_sdu_bytes.get()),
         ),
-        _ => return Err(Error::Unsupported),
+        _ => {
+            return Err(Error::unsupported(
+                "packet profile RLC mode does not match the user RLC policy",
+            ));
+        }
     };
     if usize::from(requirements.parameters.maximum_sdu_bits.get())
         > maximum_sdu.saturating_mul(BITS_PER_OCTET)
@@ -263,27 +300,54 @@ pub(super) fn validate_packet(
     }
     let mut counts = [0; 2];
     for (index, channel) in [profile.uplink, profile.downlink].into_iter().enumerate() {
-        if !channel.rlc_bits.is_multiple_of(BITS_PER_OCTET as u16)
-            || channel.payload_budget_bits == 0
+        if !channel.rlc_bits.is_multiple_of(BITS_PER_OCTET as u16) {
+            return Err(Error::unsupported(
+                "packet profile RLC PDU size is not a whole number of octets",
+            ));
+        }
+        if channel.payload_budget_bits == 0
             || channel
                 .rlc_bits
                 .checked_sub(header)
                 .is_none_or(|bits| channel.payload_budget_bits > bits)
-            || (channel.maximum_blocks == 0 && index == 0)
-            || channel.maximum_blocks > MAX_PACKET_BLOCKS
-            || !detection(channel.coding, profile.contract.subflows[0].delivery)
-            || profile
-                .contract
-                .maximum_transfer_delay_ms
-                .is_some_and(|delay| delay < interval_ms(channel.interval))
         {
-            return Err(Error::Unsupported);
+            return Err(Error::unsupported(
+                "packet profile payload budget is zero or exceeds the RLC PDU minus header",
+            ));
+        }
+        if channel.maximum_blocks == 0 && index == 0 {
+            return Err(Error::unsupported(
+                "packet profile gives the uplink DCH zero blocks",
+            ));
+        }
+        if channel.maximum_blocks > MAX_PACKET_BLOCKS {
+            return Err(Error::unsupported(
+                "packet profile block count exceeds the planner maximum",
+            ));
+        }
+        if !detection(channel.coding, profile.contract.subflows[0].delivery) {
+            return Err(Error::unsupported(
+                "packet profile channel has no CRC but the RAB needs erroneous-SDU detection",
+            ));
+        }
+        if profile
+            .contract
+            .maximum_transfer_delay_ms
+            .is_some_and(|delay| delay < interval_ms(channel.interval))
+        {
+            return Err(Error::unsupported(
+                "RAB transfer delay is shorter than the packet profile TTI",
+            ));
         }
         let maximum = match index {
             0 => requirements.maximum.uplink(),
             _ => requirements.maximum.downlink(),
         }
-        .ok_or(Error::Unsupported)?;
+        .ok_or_else(|| {
+            Error::unsupported(
+                "RAB maximum bit rate has no value for this direction (unidirectional RAB)",
+            )
+        })?;
         let guaranteed = requirements
             .guaranteed
             .and_then(|rates| match index {
@@ -297,7 +361,7 @@ pub(super) fn validate_packet(
         // A downlink channel with no blocks uses HS-DSCH for data. Its transport format
         // fixes the MAC-d PDU size.
         counts[index] = u16::try_from(needed.min(u128::from(channel.maximum_blocks)))
-            .map_err(|_| Error::Capacity)?
+            .map_err(|_| Error::capacity("packet block count overflows u16"))?
             .max(u16::from(channel.maximum_blocks != 0));
         if u128::from(guaranteed) * u128::from(interval_ms(channel.interval))
             > u128::from(counts[index]) * payload
@@ -329,7 +393,9 @@ pub(super) fn packet_minimum(
         let numerator = u128::from(guaranteed) * u128::from(interval_ms(channel.interval));
         let denominator = u128::from(channel.payload_budget_bits) * MILLISECONDS_PER_SECOND;
         if denominator == 0 {
-            return Err(Error::Unsupported);
+            return Err(Error::unsupported(
+                "packet profile has a zero payload budget",
+            ));
         }
         result[index] =
             u16::try_from(numerator.div_ceil(denominator)).map_err(|_| Error::Rate {
@@ -383,7 +449,9 @@ pub(super) fn validate_guaranteed<'a>(
                 continue;
             }
             let [id] = rab.bearers.as_slice() else {
-                return Err(Error::Unsupported);
+                return Err(Error::unsupported(
+                    "guaranteed-rate RAB maps to more than one bearer",
+                ));
             };
             let bearer = configuration
                 .bearer(*id)
@@ -393,7 +461,9 @@ pub(super) fn validate_guaranteed<'a>(
                 .next()
                 .ok_or_else(|| crate::rel99_planner::trace_identity("service-4"))?;
             if mappings.next().is_some() {
-                return Err(Error::Unsupported);
+                return Err(Error::unsupported(
+                    "guaranteed-rate bearer maps to more than one transport channel",
+                ));
             }
             let column = tfcs
                 .transports()

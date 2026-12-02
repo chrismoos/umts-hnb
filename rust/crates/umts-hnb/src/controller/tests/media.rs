@@ -234,7 +234,7 @@ fn packet_preparation_is_bounded_and_peer_capacity_failure_does_not_publish_radi
     assert!(matches!(
         failure.error,
         MediaServiceError::Packet(InitialPacketError::Packet {
-            error: crate::packet_rabs::Error::Capacity,
+            error: crate::packet_rabs::Error::Capacity(_),
             ..
         })
     ));

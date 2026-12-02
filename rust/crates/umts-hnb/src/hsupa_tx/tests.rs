@@ -181,7 +181,7 @@ fn generated_control_requires_submission_evidence_and_retirement_keeps_leases() 
         }
         for (identity, radio) in identities.iter().zip(radios) {
             let rejected = resources.release(radio).unwrap_err();
-            assert_eq!(rejected.error, crate::radio_resources::Error::Capacity);
+            assert_eq!(rejected.error, crate::radio_resources::Error::capacity());
             bank.begin_retirement(identity.ue).unwrap();
             assert!(bank.take_retired(identity.ue, at(0)).unwrap().is_none());
             resources

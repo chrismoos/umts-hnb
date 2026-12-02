@@ -301,7 +301,7 @@ fn scheduled_release_rejects_distinct_transmitter_plan_before_staging_any_receiv
         .begin_release(env.identity, request, &env.radio, &mut env.receive)
         .unwrap_err();
     assert_eq!(std::ptr::from_ref(rejected.request.as_ref()), pointer);
-    assert_eq!(rejected.error, AdmissionError::Configuration);
+    assert_eq!(rejected.error, AdmissionError::configuration());
     assert_eq!(env.radio.ledger.used(), charged);
     assert_eq!(env.admission.release_phase(env.identity), None);
     assert_eq!(

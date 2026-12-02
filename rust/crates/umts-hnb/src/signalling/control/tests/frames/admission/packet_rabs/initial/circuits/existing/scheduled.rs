@@ -817,7 +817,7 @@ fn with_combined(test: impl FnOnce(Combined<'_>)) {
             &mut env.radio,
             &mut env.receive
         ),
-        Err(AdmissionError::Phase)
+        Err(AdmissionError::Phase(_))
     ));
     assert!(traffic.offer(previous, due, bearer).is_some());
     assert_eq!(
@@ -956,7 +956,7 @@ fn with_combined(test: impl FnOnce(Combined<'_>)) {
             &mut env.radio,
             env.source.next_chip()
         ),
-        Err(AdmissionError::Phase)
+        Err(AdmissionError::Phase(_))
     ));
     assert_eq!(env.radio.resources(), credits);
     for _ in 0..COMMAND_VISITS {

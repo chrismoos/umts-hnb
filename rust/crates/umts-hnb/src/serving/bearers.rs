@@ -283,7 +283,11 @@ impl BearerCoordinator {
             ),
             network_failures: 0,
             network_error: None,
-            policy: ConfiguredPolicy::new(config)?,
+            policy: {
+                let policy = ConfiguredPolicy::new(config)?;
+                policy.log_summary();
+                policy
+            },
             resources,
             hsdpa,
             secondary_hsdpa,
@@ -682,7 +686,7 @@ impl BearerCoordinator {
                                     slot,
                                     Box::new(crate::rel99_admission::RejectedReleaseAssignment {
                                         error: crate::rel99_admission::ReleaseAdmissionError::Core(
-                                            crate::rel99_admission::CoreReleaseError::Identity,
+                                            crate::rel99_admission::CoreReleaseError::identity(),
                                         ),
                                         pending,
                                         pool: None,

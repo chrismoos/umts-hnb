@@ -19,7 +19,9 @@ impl Composition {
                 .as_ref()
                 .ok_or_else(|| crate::rel99_planner::trace_identity("restoration-1"))?;
             let [id] = rab.bearers.as_slice() else {
-                return Err(Error::Unsupported);
+                return Err(Error::unsupported(
+                    "restored packet RAB maps to more than one bearer",
+                ));
             };
             let bearer = configuration
                 .bearer(*id)
@@ -33,8 +35,12 @@ impl Composition {
                 let mapping = mappings
                     .next()
                     .ok_or_else(|| crate::rel99_planner::trace_identity("restoration-3"))?;
-                if mappings.next().is_some()
-                    || !assigned[index].insert(mapping.transport)
+                if mappings.next().is_some() {
+                    return Err(Error::unsupported(
+                        "restored packet bearer maps to more than one transport channel",
+                    ));
+                }
+                if !assigned[index].insert(mapping.transport)
                     || configuration.bearers().iter().any(|other| {
                         other.id != *id
                             && other
@@ -42,7 +48,9 @@ impl Composition {
                                 .any(|other_mapping| other_mapping.transport == mapping.transport)
                     })
                 {
-                    return Err(Error::Unsupported);
+                    return Err(Error::unsupported(
+                        "restored packet transport channel is shared with another bearer",
+                    ));
                 }
                 let tfcs = match direction {
                     DchDirection::Uplink => configuration.uplink(),
@@ -53,7 +61,9 @@ impl Composition {
                     .ok_or_else(|| crate::rel99_planner::trace_identity("restoration-4"))?
                     .clone();
                 let [group] = channel.groups.as_mut_slice() else {
-                    return Err(Error::Unsupported);
+                    return Err(Error::unsupported(
+                        "restored packet transport has more than one format group",
+                    ));
                 };
                 let maximum = capacity.maximum_blocks[index];
                 // A zero downlink maximum identifies an HS-DSCH-only packet bearer with no DCH data blocks.

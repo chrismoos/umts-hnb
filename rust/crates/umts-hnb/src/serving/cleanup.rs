@@ -511,7 +511,12 @@ fn advance<T: Transport, D: BoundDatagrams>(
                 report.failed(CleanupFailure::ReleaseRollback { request, error });
                 return Some(State::RejectedRelease(rejected));
             }
-            report_rejected_release(rejected, controller.core().gateway(), report)
+            report_rejected_release(
+                rejected,
+                controller.core().gateway(),
+                controller.radio(),
+                report,
+            )
         }
         State::Rejected(mut rejected) => {
             let request = rejected.pending.request();
@@ -532,8 +537,15 @@ fn advance<T: Transport, D: BoundDatagrams>(
                 allocation: _,
                 rollback_error,
             } = *rejected;
+            let context = crate::bearer_diagnostics::rejected_assignment(
+                "setup",
+                &pending,
+                &error,
+                controller.radio(),
+            );
             match FailedRabAssignment::new(pending, cause(), controller.core().gateway()) {
                 Ok(reporting) => {
+                    tracing::warn!("{context}");
                     report.failed(CleanupFailure::Rejected { request, error });
                     Some(State::Reporting(reporting))
                 }
@@ -570,8 +582,15 @@ fn advance<T: Transport, D: BoundDatagrams>(
                 change: _,
                 rollback_error,
             } = *rejected;
+            let context = crate::bearer_diagnostics::rejected_assignment(
+                "additional setup",
+                &pending,
+                &error,
+                controller.radio(),
+            );
             match FailedRabAssignment::new(pending, cause(), controller.core().gateway()) {
                 Ok(reporting) => {
+                    tracing::warn!("{context}");
                     report.failed(CleanupFailure::Rejected { request, error });
                     Some(State::Reporting(reporting))
                 }
@@ -790,6 +809,7 @@ fn advance<T: Transport, D: BoundDatagrams>(
 fn report_rejected_release<T: Transport>(
     rejected: Box<RejectedReleaseAssignment>,
     gateway: &umts_core::Gateway<T>,
+    radio: &crate::signalling::CommonSignalling,
     report: &mut CleanupStep,
 ) -> Option<State> {
     let request = rejected.pending.request();
@@ -802,11 +822,14 @@ fn report_rejected_release<T: Transport>(
     } = *rejected;
     // TS 25.413 8.5: an Iu release supersedes the RAB release, which then needs no response.
     let superseded = gateway.rab_superseded(request);
+    let context =
+        crate::bearer_diagnostics::rejected_assignment("release", &pending, &error, radio);
     match FailedRabAssignment::new(pending, cause(), gateway) {
         Ok(reporting) => {
             if superseded {
                 tracing::debug!(?request, "RAB release superseded by Iu release");
             } else {
+                tracing::warn!("{context}");
                 report.failed(CleanupFailure::RejectedRelease { request, error });
             }
             Some(State::Reporting(reporting))

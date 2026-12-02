@@ -1468,7 +1468,15 @@ impl CommonSignalling {
                                 )
                             },
                         )
-                        .map(|_| key)
+                        .map(|_| {
+                            if let Some(report) = context.capabilities.report() {
+                                tracing::info!(
+                                    "UE capabilities: key={key:?} {}",
+                                    crate::bearer_diagnostics::CapabilitySummary(report)
+                                );
+                            }
+                            key
+                        })
                         .map_err(|error| capability_error(error, am_admission_error));
                 }
                 if !matches!(context.registration, Registration::Active(_)) {
@@ -1949,10 +1957,17 @@ pub(crate) fn log_common(label: &str, key: UeKey, now: ChipInstant, bytes: &[u8]
 }
 
 pub(crate) fn log_dedicated(key: UeKey, message: &ULDCCHMessageType) {
+    let kind = control::ControlMessageKind::from(message);
+    if let Some(failure) = crate::bearer_diagnostics::UeFailure::from_message(message) {
+        tracing::warn!(
+            "RRC failure from UE: slot={} generation={} kind={kind:?} {failure}",
+            key.slot,
+            key.generation
+        );
+    }
     if !tracing::enabled!(tracing::Level::DEBUG) {
         return;
     }
-    let kind = control::ControlMessageKind::from(message);
     match message {
         ULDCCHMessageType::securityModeComplete(_)
         | ULDCCHMessageType::radioBearerSetupFailure(_)

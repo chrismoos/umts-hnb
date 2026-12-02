@@ -212,7 +212,7 @@ pub(super) fn extract_failed(
                 Some(TransmitCommandOutcome::Retired { result: Ok(_), .. })
             ))
     {
-        return Err(AdmissionError::Phase);
+        return Err(AdmissionError::phase());
     }
     if promoted
         && !matches!(
@@ -225,7 +225,7 @@ pub(super) fn extract_failed(
                 ReleaseResources::Prepared(_) | ReleaseResources::Unmanaged
             )
     {
-        return Err(AdmissionError::Phase);
+        return Err(AdmissionError::phase());
     }
     let mut release = entry.lifecycle.take_release().expect("failed release");
     if promoted {
@@ -385,7 +385,7 @@ impl Rel99Admission {
             .and_then(ReleaseOwner::rab)
             .is_some_and(RabReleaseRequest::has_setup)
         {
-            return Err(AdmissionError::Phase);
+            return Err(AdmissionError::phase());
         }
         self.finish_release_request(identity, resources, now)
             .map(|result| matches!(result, ReleaseFinish::Complete(_)))
@@ -398,26 +398,29 @@ impl Rel99Admission {
         resources: &mut RadioResources,
         now: ChipInstant,
     ) -> Result<ReleaseFinish, AdmissionError> {
-        let entry = self.entry_mut(identity).ok_or(AdmissionError::Identity)?;
-        let release = entry.lifecycle.release_mut().ok_or(AdmissionError::Phase)?;
+        let entry = self.entry_mut(identity).ok_or(AdmissionError::identity())?;
+        let release = entry
+            .lifecycle
+            .release_mut()
+            .ok_or(AdmissionError::phase())?;
         if release.phase != ScheduledReleasePhase::Committed
             || now.epoch != identity.ue.epoch
             || release.failure.is_some()
         {
-            return Err(AdmissionError::Phase);
+            return Err(AdmissionError::phase());
         }
         let Some(TransmitCommandOutcome::Retired {
             result: Ok(retired),
             ..
         }) = release.transmit_retired.as_ref()
         else {
-            return Err(AdmissionError::Phase);
+            return Err(AdmissionError::phase());
         };
         if !retired.submission.viable() {
             return Err(AdmissionError::Protocol);
         }
         if retired.submission.air_end().epoch != now.epoch {
-            return Err(AdmissionError::Identity);
+            return Err(AdmissionError::identity());
         }
         if !retired.submission.resolved()
             || now.index < retired.submission.air_end().index
@@ -435,7 +438,7 @@ impl Rel99Admission {
             }
             prepared @ ReleaseResources::Prepared(_) => {
                 release.resources = prepared;
-                return Err(AdmissionError::Phase);
+                return Err(AdmissionError::phase());
             }
             ReleaseResources::Retired | ReleaseResources::Unmanaged => (),
         }
@@ -479,7 +482,7 @@ impl Rel99Admission {
         core: Option<&ReleaseOwner>,
     ) -> Result<ReceiveIdentity, RejectedScheduledRelease> {
         let check = (|| {
-            let entry = self.entry(previous).ok_or(AdmissionError::Identity)?;
+            let entry = self.entry(previous).ok_or(AdmissionError::identity())?;
             let identity = request.pool.identity();
             if entry.lifecycle.phase() != AdmissionPhase::Active
                 || !entry.lifecycle.is_idle()
@@ -493,7 +496,7 @@ impl Rel99Admission {
                 || request.transmit.phase() != TransmitPhase::Prepared
                 || request.transmit.queued_frames() != 0
             {
-                return Err(AdmissionError::Phase);
+                return Err(AdmissionError::phase());
             }
             if identity.ue != previous.ue
                 || identity.configuration <= previous.configuration
@@ -504,9 +507,9 @@ impl Rel99Admission {
                 || !radio.owns_frame_pool(&request.pool)
                 || !request.pool.bound_to(&self.port)
             {
-                return Err(AdmissionError::Identity);
+                return Err(AdmissionError::identity());
             }
-            let old = entry.pool.as_ref().ok_or(AdmissionError::Phase)?;
+            let old = entry.pool.as_ref().ok_or(AdmissionError::phase())?;
             let plan = request.pool.plan();
             if !Arc::ptr_eq(request.procedure.previous(), old.plan().configuration())
                 || !Arc::ptr_eq(request.procedure.configuration(), plan.configuration())
@@ -516,7 +519,7 @@ impl Rel99Admission {
                     plan.uplink_configured(),
                 )
             {
-                return Err(AdmissionError::Configuration);
+                return Err(AdmissionError::configuration());
             }
             match (&entry.resources, &request.change) {
                 (Some(active), Some(change))
@@ -524,7 +527,9 @@ impl Rel99Admission {
                         && change.receive_identity() == identity
                         && Arc::ptr_eq(change.plan(), plan) => {}
                 (None, None) => (),
-                _ => return Err(AdmissionError::Configuration),
+                _ => {
+                    return Err(AdmissionError::configuration());
+                }
             }
             let activation = request.activation;
             let tx = request.transmit.frame_anchor();
@@ -557,9 +562,9 @@ impl Rel99Admission {
                         .frames()
                 })
                 .max()
-                .ok_or(AdmissionError::Configuration)?;
+                .ok_or(AdmissionError::configuration())?;
             if self.limits.prefill_frames.get() < longest {
-                return Err(AdmissionError::Configuration);
+                return Err(AdmissionError::configuration());
             }
             let idle = plan
                 .downlink_configured()
@@ -579,7 +584,7 @@ impl Rel99Admission {
                         })
                 })
                 .map(|row| row.tfci)
-                .ok_or(AdmissionError::Configuration)?;
+                .ok_or(AdmissionError::configuration())?;
             let mapping = receive
                 .prepare_release_mapping(previous, identity, activation, plan.clone())
                 .map_err(AdmissionError::Receive)?;
@@ -1193,7 +1198,7 @@ pub(super) fn step_release(
         if let Some(delivery) = release.delivery.as_mut() {
             delivery.acknowledgement.poll(
                 entry.identity,
-                release.procedure.receipt().ok_or(AdmissionError::Phase)?,
+                release.procedure.receipt().ok_or(AdmissionError::phase())?,
                 now,
                 radio,
             )?

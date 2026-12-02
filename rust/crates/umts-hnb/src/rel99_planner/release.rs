@@ -166,10 +166,10 @@ impl PreparedRelease {
                 || settings.timing.downlink_frame % CONNECTION_FRAME_MODULUS
                     != u64::from(activation.cfn())
             {
-                return Err(OwnerBuildError::Identity);
+                return Err(OwnerBuildError::identity());
             }
             if radio.dedicated_route(previous.ue) != Some(previous) {
-                return Err(OwnerBuildError::Phase);
+                return Err(OwnerBuildError::phase());
             }
             radio
                 .validate_retained_configuration(previous.ue, plan.configuration())
@@ -303,8 +303,9 @@ fn plan_release_restoring(
     let old = previous.configuration().physical();
     // The channel is kept. SF256 punctures the signalling DCH (TS 25.211 Table 11).
     let candidates = vec![old.clone()];
-    let mut failure = Error::Capacity;
+    let mut failures = super::CandidateFailures::default();
     for physical in candidates {
+        let tried = physical.clone();
         let compose = || -> Result<Arc<CompiledRel99>, Error> {
             let configuration =
                 Arc::new(composition.configuration(physical, capabilities, policy)?);
@@ -336,10 +337,10 @@ fn plan_release_restoring(
                     ..projected
                 });
             }
-            Err(error) => failure = error,
+            Err(error) => failures.push(&tried, error),
         }
     }
-    Err(failure)
+    Err(failures.finish())
 }
 
 pub fn plan_release(
@@ -352,7 +353,9 @@ pub fn plan_release(
         || released.len() > MAX_RELEASE_BEARERS
         || policy.maximum_combinations.get() > MAX_COMBINATIONS
     {
-        return Err(Error::Capacity);
+        return Err(Error::capacity(
+            "release bearer count or combination limit out of range",
+        ));
     }
     let old = previous.configuration();
     for (index, id) in released.iter().enumerate() {
@@ -435,14 +438,16 @@ fn project(
                 .len()
                 .min(policy.maximum_combinations.get()),
         )
-        .map_err(|_| Error::Capacity)?;
+        .map_err(|_| Error::capacity("release TFCS allocation failed"))?;
     for row in old.combinations() {
         let formats: Vec<_> = columns.iter().map(|index| row.formats[*index]).collect();
         if combinations.iter().any(|old| old.formats == formats) {
             continue;
         }
         if combinations.len() == policy.maximum_combinations.get() {
-            return Err(Error::Capacity);
+            return Err(Error::capacity(
+                "released configuration keeps more TFCS rows than the combination limit",
+            ));
         }
         // TS 25.331 10.3.5.8 permits explicit gain factors for each TFC of the reconfigured TFCS.
         combinations.push(Combination {

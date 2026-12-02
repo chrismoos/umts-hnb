@@ -62,7 +62,7 @@ impl Rel99Admission {
             || receive.epoch() != self.epoch
             || common.next_chip().epoch != self.epoch
         {
-            return Err(AdmissionError::Identity);
+            return Err(AdmissionError::identity());
         }
         if self
             .previous

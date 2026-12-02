@@ -69,12 +69,18 @@ impl<'a> Selection<'a> {
                 DchDirection::Uplink => (&group.uplink, &group.ul_rows),
                 DchDirection::Downlink => (&group.downlink, &group.dl_rows),
             };
-            let idle = choices.first().ok_or(Error::Identity)?;
+            let idle = choices
+                .first()
+                .ok_or_else(|| crate::rel99_planner::trace_identity("selection-idle-missing"))?;
             if idle.formats.len() != channels.len() {
-                return Err(Error::Identity);
+                return Err(crate::rel99_planner::trace_identity(
+                    "selection-idle-not-zero",
+                ));
             }
             for (channel, index) in channels.iter().zip(&idle.formats) {
-                let format = channel.formats().nth(*index).ok_or(Error::Identity)?;
+                let format = channel.formats().nth(*index).ok_or_else(|| {
+                    crate::rel99_planner::trace_identity("selection-format-missing")
+                })?;
                 if format.blocks != 0 && format.rlc_bits != 0 {
                     return Err(Error::CombinationClosure {
                         direction,
@@ -89,7 +95,9 @@ impl<'a> Selection<'a> {
             let mut inputs = Vec::new();
             for choice in choices {
                 if choice.formats.len() != channels.len() {
-                    return Err(Error::Identity);
+                    return Err(crate::rel99_planner::trace_identity(
+                        "selection-format-mismatch",
+                    ));
                 }
                 let usage = channels.iter().zip(&choice.formats).try_fold(
                     TransportUsage::default(),
@@ -169,14 +177,18 @@ impl<'a> Selection<'a> {
 
     fn usage(&self, row: &[usize]) -> Result<TransportUsage, Error> {
         if row.len() != self.views.len() {
-            return Err(Error::Identity);
+            return Err(crate::rel99_planner::trace_identity(
+                "selection-choice-count",
+            ));
         }
         self.views
             .iter()
             .zip(row)
             .try_fold(TransportUsage::default(), |usage, (view, choice)| {
                 usage
-                    .checked_add(*view.costs.get(*choice).ok_or(Error::Identity)?)
+                    .checked_add(*view.costs.get(*choice).ok_or_else(|| {
+                        crate::rel99_planner::trace_identity("selection-cost-missing")
+                    })?)
                     .map_err(Error::Capability)
             })
     }
@@ -500,7 +512,7 @@ pub(super) fn budgeted_rows(
     let rigid_count = rigid
         .iter()
         .try_fold(1usize, |count, length| count.checked_mul(*length))
-        .ok_or(Error::Capacity)?;
+        .ok_or_else(|| Error::capacity("rigid TFCS product overflow"))?;
     if rigid_count > limit {
         if composition.existing && width > 1 {
             return replacement::rows(composition, selected, gain);
@@ -539,7 +551,9 @@ pub(super) fn budgeted_rows(
         }
         let view = &selected.views[index];
         if view.channels.len() != 1 {
-            return Err(Error::Identity);
+            return Err(crate::rel99_planner::trace_identity(
+                "selection-view-mismatch",
+            ));
         }
         let channel = &view.channels[0];
         let minimum = view

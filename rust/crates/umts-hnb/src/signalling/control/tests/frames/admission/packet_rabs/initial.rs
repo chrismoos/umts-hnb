@@ -453,7 +453,7 @@ fn prepared_transport_retries_without_duplication_and_cannot_complete_before_act
             &mut env.receive,
             ControlTime(7)
         ),
-        Err(InitialPacketError::Phase)
+        Err(InitialPacketError::Phase(_))
     ));
     assert!(
         env.core
@@ -484,7 +484,7 @@ fn prepared_transport_retries_without_duplication_and_cannot_complete_before_act
             umts_iuh::ranap::rab::Cause::from_code(32).unwrap()
         ),
         Err(InitialPacketError::Packet {
-            error: packet_rabs::Error::Identity,
+            error: packet_rabs::Error::Identity(_),
             ..
         })
     ));
@@ -550,7 +550,7 @@ fn real_radio_completion_records_once_and_uses_canonical_outbox_retry() {
             &mut env.receive,
             ControlTime(7)
         ),
-        Err(InitialPacketError::Phase)
+        Err(InitialPacketError::Phase(_))
     ));
     complete_radio(&mut env);
     assert!(env.admission.frame_backpressure() > 0);
@@ -750,7 +750,7 @@ fn partial_two_rab_preparation_retries_then_retires_into_one_complete_failure_re
                 .prepare_packets(env.identity, env.core.gateway(), &mut env.packets),
             Err(InitialPacketError::Packet {
                 rab: SECOND_RAB,
-                error: packet_rabs::Error::Capacity
+                error: packet_rabs::Error::Capacity(_)
             })
         ));
         let partial = env.admission.packet_progress(env.identity).unwrap();

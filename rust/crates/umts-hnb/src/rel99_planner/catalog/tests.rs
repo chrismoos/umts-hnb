@@ -324,10 +324,13 @@ fn duplicate_names_and_profile_format_and_request_counts_are_bounded() {
     let catalog =
         ConfiguredServices::new(&R99ServicesConfig::default(), count(PACKET_CAPACITY)).unwrap();
     let request = ps_request(PACKET_RATE);
-    assert!(matches!(catalog.select(&[]), Err(SelectionError::Capacity)));
+    assert!(matches!(
+        catalog.select(&[]),
+        Err(SelectionError::Capacity(_))
+    ));
     assert!(matches!(
         catalog.select(&[(CnDomain::Ps, &request); 17]),
-        Err(SelectionError::Capacity)
+        Err(SelectionError::Capacity(_))
     ));
 }
 

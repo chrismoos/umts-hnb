@@ -101,7 +101,7 @@ impl<T: BoundDatagrams> PacketRabs<T> {
             .iter()
             .filter(|(route, _)| route.connection.ue == key);
         if affected.clone().count() != bearers.retained().len() + bearers.removed().len() {
-            return Err(Error::Mapping);
+            return Err(Error::mapping());
         }
         for (key, active) in affected {
             if active.ticket.key() != *key
@@ -111,7 +111,7 @@ impl<T: BoundDatagrams> PacketRabs<T> {
                     .original_plan(active.ticket.route)
                     .is_none_or(|previous| !Arc::ptr_eq(previous, &active.plan))
             {
-                return Err(Error::Mapping);
+                return Err(Error::mapping());
             }
         }
         Ok(PreparedPacketRabHandoff {

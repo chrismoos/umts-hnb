@@ -357,7 +357,7 @@ fn undersized_or_globally_unfunded_pools_do_not_consume_resource_leases() {
             limits(1),
             &mut small
         ),
-        Err(FramePoolError::Admission(AdmissionError::Capacity))
+        Err(FramePoolError::Admission(AdmissionError::Capacity(_)))
     ));
     assert_eq!(small.used(), Resources::default());
     let mut funded = ledger(&f, 4_000_000);

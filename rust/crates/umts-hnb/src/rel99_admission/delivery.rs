@@ -162,11 +162,11 @@ pub(super) fn joint_period(
         for id in tfcs.transport_ids() {
             let frames = tfcs
                 .definition(id)
-                .ok_or(AdmissionError::Configuration)?
+                .ok_or(AdmissionError::configuration())?
                 .interval
                 .frames() as u64;
             if !frames.is_power_of_two() {
-                return Err(AdmissionError::Configuration);
+                return Err(AdmissionError::configuration());
             }
             period = period.max(frames);
         }
@@ -180,7 +180,7 @@ pub(super) fn first_unprepared(
 ) -> Result<ChipInstant, AdmissionError> {
     let Some(frame) = frame else { return Ok(next) };
     if frame.start.epoch != next.epoch {
-        return Err(AdmissionError::Identity);
+        return Err(AdmissionError::identity());
     }
     Ok(ChipInstant {
         epoch: next.epoch,

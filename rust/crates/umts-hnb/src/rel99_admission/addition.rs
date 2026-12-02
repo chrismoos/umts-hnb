@@ -154,7 +154,7 @@ pub(super) fn extract_failed(
         && (!matches!(addition.receive, ReceiveProgress::Retired(_))
             || !matches!(addition.transmit, TransmitProgress::Retired(_)))
     {
-        return Err(AdmissionError::Phase);
+        return Err(AdmissionError::phase());
     }
     if promoted
         && !matches!(
@@ -163,7 +163,7 @@ pub(super) fn extract_failed(
         )
         || !promoted && !matches!(addition.resources, ResourceHandoff::Prepared(_))
     {
-        return Err(AdmissionError::Phase);
+        return Err(AdmissionError::phase());
     }
     let mut addition = entry.lifecycle.take_addition().expect("failed addition");
     if promoted {
@@ -294,7 +294,7 @@ impl Rel99Admission {
     ) -> Result<ReceiveIdentity, RejectedScheduledAddition> {
         let check = (|| {
             let active = self.active_radio(previous)?;
-            let entry = self.entry(previous).ok_or(AdmissionError::Identity)?;
+            let entry = self.entry(previous).ok_or(AdmissionError::identity())?;
             let identity = request.pool.identity();
             let plan = request.pool.plan();
             if !matches!(entry.transmit, TransmitOwnership::Armed)
@@ -302,7 +302,7 @@ impl Rel99Admission {
                 || request.transmit.phase() != TransmitPhase::Prepared
                 || request.transmit.queued_frames() != 0
             {
-                return Err(AdmissionError::Phase);
+                return Err(AdmissionError::phase());
             }
             if change.receive_identity() != identity
                 || identity.ue != previous.ue
@@ -325,14 +325,14 @@ impl Rel99Admission {
                     plan.uplink_configured(),
                 )
             {
-                return Err(AdmissionError::Identity);
+                return Err(AdmissionError::identity());
             }
             let tx = request.transmit.frame_anchor();
             let rx = request.receiver.session().frame_anchor();
             let activation = request
                 .procedure
                 .activation()
-                .ok_or(AdmissionError::Configuration)?;
+                .ok_or(AdmissionError::configuration())?;
             if request.activation.downlink.time != tx.time
                 || request.activation.downlink.cfn != tx.cfn
                 || request.activation.uplink.time != rx.time
@@ -362,9 +362,9 @@ impl Rel99Admission {
                         .frames()
                 })
                 .max()
-                .ok_or(AdmissionError::Configuration)?;
+                .ok_or(AdmissionError::configuration())?;
             if self.limits.prefill_frames.get() < longest {
-                return Err(AdmissionError::Configuration);
+                return Err(AdmissionError::configuration());
             }
             let idle = plan
                 .downlink_configured()
@@ -384,7 +384,7 @@ impl Rel99Admission {
                         })
                 })
                 .map(|row| row.tfci)
-                .ok_or(AdmissionError::Configuration)?;
+                .ok_or(AdmissionError::configuration())?;
             Ok((identity, idle))
         })();
         let (identity, idle) = match check {

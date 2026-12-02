@@ -204,7 +204,7 @@ fn cn_initiated_cs_rejects_bad_contract_then_requires_published_ack_and_actual_r
             &mut env.receive,
             ControlTime(7)
         ),
-        Err(InitialCircuitError::Phase)
+        Err(InitialCircuitError::Phase(_))
     ));
     assert_eq!(env.core.gateway().queued_frames(), 0);
     start(&mut env);

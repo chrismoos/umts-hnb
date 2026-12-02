@@ -436,12 +436,12 @@ fn rejects_empty_duplicate_missing_and_srb_release_without_changing_original() {
     let policy = policy(&physical);
     assert!(matches!(
         plan_release(old.clone(), &[], &limits(), &policy),
-        Err(Error::Capacity)
+        Err(Error::Capacity(_))
     ));
     for invalid in [&[20, 20][..], &[31][..], &[2][..]] {
         assert!(matches!(
             plan_release(old.clone(), &ids(invalid), &limits(), &policy),
-            Err(Error::Identity)
+            Err(Error::Identity(_))
         ));
     }
     assert!(Arc::ptr_eq(old.configuration(), &original));
@@ -456,7 +456,7 @@ fn projected_product_is_bounded_and_zero_power_active_policy_is_rejected() {
     policy.maximum_combinations = count(1);
     assert!(matches!(
         plan_release(old.clone(), &ids(&[20]), &limits(), &policy),
-        Err(Error::Capacity)
+        Err(Error::Capacity(_))
     ));
     policy.maximum_combinations = count(1024);
     policy.uplink_gains = GainFactors {

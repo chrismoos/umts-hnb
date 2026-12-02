@@ -486,7 +486,7 @@ fn admitted_removal_keeps_command_authority_until_its_closed_result_is_retained(
                 &mut env.receive,
                 &mut env.resources
             ),
-            Err(crate::rel99_admission::AdmissionError::Phase)
+            Err(crate::rel99_admission::AdmissionError::Phase(_))
         ),
         "admitted but uncollected removal cannot transfer command authority"
     );

@@ -82,8 +82,8 @@ impl Rel99Admission {
         )
         .map_err(AdmissionError::Procedure)?
         .with_retained_hsdpa(retained_hsdpa);
-        let entry = self.entry(previous).ok_or(AdmissionError::Identity)?;
-        let old = entry.pool.as_ref().ok_or(AdmissionError::Phase)?.plan();
+        let entry = self.entry(previous).ok_or(AdmissionError::identity())?;
+        let old = entry.pool.as_ref().ok_or(AdmissionError::phase())?.plan();
         let period = joint_period(old, prepared.change.plan())?;
         let (clock, floor) = self.delivery_clock(previous, receive, launch.maximum_combinations)?;
         let preparation_frames = self
@@ -120,7 +120,7 @@ impl Rel99Admission {
                 .additional_setup_forecast(previous, encoded.bit_length)
                 .map_err(AdmissionError::Signalling)?;
             if forecast.pdu_bytes != floor.pdu_bytes {
-                return Err(AdmissionError::Configuration);
+                return Err(AdmissionError::configuration());
             }
             let end = delivery_end(
                 clock,
@@ -183,7 +183,7 @@ pub(super) fn validate_publication(
         .additional_setup_forecast(identity, addition.procedure.encoded().bit_length)
         .map_err(AdmissionError::Signalling)?;
     if forecast.pdu_bytes != floor.pdu_bytes || forecast.wire_bits != delivery.wire_bits {
-        return Err(AdmissionError::Configuration);
+        return Err(AdmissionError::configuration());
     }
     let next = first_unprepared(next_frame, frame)?;
     let first = ChipInstant {

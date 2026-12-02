@@ -240,7 +240,7 @@ fn reopened_domain_uses_new_request_for_unknown_ids_but_not_known_old_rabs() {
         env.link.gateway(),
     )
     .unwrap_err();
-    assert!(matches!(rejected.error, CoreReleaseError::Identity));
+    assert!(matches!(rejected.error, CoreReleaseError::Identity(_)));
     assert_eq!(rejected.pending.request(), request);
 }
 
@@ -257,7 +257,7 @@ fn incomplete_inventory_cannot_prove_requested_rab_absent() {
         env.link.gateway(),
     )
     .unwrap_err();
-    assert!(matches!(rejected.error, CoreReleaseError::Mapping));
+    assert!(matches!(rejected.error, CoreReleaseError::Mapping(_)));
 }
 
 #[test]
@@ -429,7 +429,7 @@ fn fresh_selection_excludes_release_and_never_accepts_foreign_core_authority() {
     .unwrap_err();
     assert!(matches!(
         rejected.error,
-        CoreReleaseError::Authority(_) | CoreReleaseError::Identity
+        CoreReleaseError::Authority(_) | CoreReleaseError::Identity(_)
     ));
 }
 
@@ -752,7 +752,7 @@ fn unmapped_release_rejects_setup_only_and_foreign_authority_retaining_requests(
     let rejected = admission
         .prepare_unmapped_release(pending, env.link.gateway())
         .unwrap_err();
-    assert!(matches!(rejected.error, CoreReleaseError::Identity));
+    assert!(matches!(rejected.error, CoreReleaseError::Identity(_)));
     assert_eq!(rejected.pending.request(), request);
     let foreign = environment();
     let pending = offer(&mut env, Domain::Ps, 7, vec![], &[245], false);
@@ -763,6 +763,6 @@ fn unmapped_release_rejects_setup_only_and_foreign_authority_retaining_requests(
     assert_eq!(rejected.pending.request(), request);
     assert!(matches!(
         rejected.error,
-        CoreReleaseError::Identity | CoreReleaseError::Authority(_)
+        CoreReleaseError::Identity(_) | CoreReleaseError::Authority(_)
     ));
 }

@@ -4,6 +4,7 @@ mod access;
 mod access_message;
 #[cfg(test)]
 mod access_rx;
+mod bearer_diagnostics;
 #[cfg(test)]
 mod broadcast;
 pub mod cell;
@@ -22,6 +23,7 @@ mod dedicated_controller;
 mod dedicated_rx;
 mod dedicated_tx;
 mod epoch;
+mod failure_site;
 mod hsdpa_packet;
 mod hsdpa_rx;
 mod hsdpa_session;

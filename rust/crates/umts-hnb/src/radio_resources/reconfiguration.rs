@@ -164,7 +164,7 @@ impl RadioResources {
             .capabilities(active.key)
             .ok_or(Error::MissingCapabilities)?;
         if report.key() != active.key {
-            return Err(Error::Identity);
+            return Err(Error::identity());
         }
         let capabilities = Rel99Limits::from_report(report).map_err(Error::Capability)?;
         capabilities
@@ -202,14 +202,14 @@ impl RadioResources {
             .as_ref()
             .expect("validated resource lease");
         if !matches!(&reservation.change, ReservationChange::Stable) {
-            return Err(Error::Capacity);
+            return Err(Error::capacity());
         }
         validate_current_geometry(self, reservation, current)?;
-        let serial = self.next.ok_or(Error::Capacity)?;
+        let serial = self.next.ok_or(Error::capacity())?;
         let mut physical = template.physical().clone();
         let count = physical.downlink_codes.len();
         if count == 0 || count > super::MAX_DL_CODES {
-            return Err(Error::Configuration);
+            return Err(Error::configuration());
         }
         let old_mask = reservation_leaf_mask(&reservation.codes);
         let (tree, codes) = select_codes(
@@ -227,7 +227,7 @@ impl RadioResources {
         let configuration = Arc::new(
             template
                 .with_physical(physical)
-                .map_err(|_| Error::Configuration)?,
+                .map_err(|_| Error::configuration())?,
         );
         let plan = Arc::new(
             CompiledRel99::new(configuration, maximum_total_coded_bits, limits)
@@ -237,7 +237,7 @@ impl RadioResources {
         let mut stored_codes = Vec::new();
         stored_codes
             .try_reserve_exact(codes.len())
-            .map_err(|_| Error::Capacity)?;
+            .map_err(|_| Error::capacity())?;
         stored_codes.extend(codes.iter().copied());
         let staged = StagedReservation {
             serial,
@@ -301,7 +301,7 @@ impl RadioResources {
                 || active.key != change.key
                 || active.serial != change.previous_serial
             {
-                return Err(Error::Identity);
+                return Err(Error::identity());
             }
             Ok(())
         }) {
@@ -325,7 +325,7 @@ impl RadioResources {
                 });
         if !staged_matches {
             return Err(Box::new(ReconfigurationCommitError {
-                error: Error::Identity,
+                error: Error::identity(),
                 active,
                 change,
             }));
@@ -431,13 +431,13 @@ impl RadioResources {
 
     fn validate_change(&self, change: &PreparedRadioChange) -> Result<(), Error> {
         if change.owner != self.owner || change.key.epoch != self.epoch {
-            return Err(Error::Identity);
+            return Err(Error::identity());
         }
         let reservation = self
             .reservations
             .get(change.key.slot as usize)
             .and_then(Option::as_ref)
-            .ok_or(Error::Identity)?;
+            .ok_or(Error::identity())?;
         if reservation.key != change.key
             || reservation.serial != change.previous_serial
             || !matches!(
@@ -446,20 +446,20 @@ impl RadioResources {
                     if staged.serial == change.serial && staged.tree == change.tree && staged.codes == change.codes
             )
         {
-            return Err(Error::Identity);
+            return Err(Error::identity());
         }
         Ok(())
     }
 
     fn validate_proof(&self, proof: &RetiredRadioCodes) -> Result<(), Error> {
         if proof.owner != self.owner || proof.key.epoch != self.epoch {
-            return Err(Error::Identity);
+            return Err(Error::identity());
         }
         let reservation = self
             .reservations
             .get(proof.key.slot as usize)
             .and_then(Option::as_ref)
-            .ok_or(Error::Identity)?;
+            .ok_or(Error::identity())?;
         if reservation.key != proof.key
             || reservation.serial != proof.serial
             || !matches!(
@@ -468,7 +468,7 @@ impl RadioResources {
                     if retiring.serial == proof.previous_serial && retiring.tree == proof.tree && retiring.codes == proof.codes
             )
         {
-            return Err(Error::Identity);
+            return Err(Error::identity());
         }
         Ok(())
     }
@@ -485,11 +485,12 @@ fn validate_current_geometry(
         || physical.uplink_scrambling != reservation.uplink
         || physical.downlink_codes.len() != reservation.codes.len()
     {
-        return Err(Error::Identity);
+        return Err(Error::identity());
     }
     for (index, code) in physical.downlink_codes.iter().zip(&reservation.codes) {
-        if OvsfCode::new(physical.downlink_sf, *index).map_err(|_| Error::Configuration)? != *code {
-            return Err(Error::Identity);
+        if OvsfCode::new(physical.downlink_sf, *index).map_err(|_| Error::configuration())? != *code
+        {
+            return Err(Error::identity());
         }
     }
     Ok(())
@@ -521,13 +522,14 @@ fn select_codes(
     let mut codes = Vec::new();
     codes
         .try_reserve_exact(count)
-        .map_err(|_| Error::Capacity)?;
+        .map_err(|_| Error::capacity())?;
     for (tree, borrow) in super::with_borrowing(
         std::iter::once(old_tree).chain(ScramblingTree::all().filter(|tree| *tree != old_tree)),
     ) {
         codes.clear();
         for index in 0..spreading_factor {
-            let code = OvsfCode::new(spreading_factor, index).map_err(|_| Error::Configuration)?;
+            let code =
+                OvsfCode::new(spreading_factor, index).map_err(|_| Error::configuration())?;
             if resources.code_free(tree, code, borrow, |leaf| {
                 tree == old_tree && old_mask[leaf]
             }) {
@@ -538,7 +540,7 @@ fn select_codes(
             }
         }
     }
-    Err(Error::Capacity)
+    Err(Error::capacity())
 }
 
 fn free_only(
@@ -560,7 +562,7 @@ fn free_only(
 fn clone_codes(codes: &[OvsfCode]) -> Result<Vec<OvsfCode>, Error> {
     let mut copy = Vec::new();
     copy.try_reserve_exact(codes.len())
-        .map_err(|_| Error::Capacity)?;
+        .map_err(|_| Error::capacity())?;
     copy.extend(codes.iter().copied());
     Ok(copy)
 }
@@ -715,7 +717,7 @@ mod tests {
         );
         assert_eq!(resources.outstanding(), 1);
         let rejected = resources.cancel(active).unwrap_err();
-        assert_eq!(rejected.error, Error::Capacity);
+        assert_eq!(rejected.error, Error::capacity());
         assert!(resources.cancel_reconfiguration(change).is_ok());
         assert_eq!(resources.occupied, occupied_before);
         assert!(Arc::ptr_eq(
@@ -761,7 +763,7 @@ mod tests {
                     limits(),
                 )
                 .unwrap_err(),
-            Error::Capacity
+            Error::capacity()
         );
         let active_lease = active.into_lease();
         let committed = resources
@@ -780,10 +782,10 @@ mod tests {
                     limits(),
                 )
                 .unwrap_err(),
-            Error::Capacity
+            Error::capacity()
         );
         let rejected = resources.release(lease).unwrap_err();
-        assert_eq!(rejected.error, Error::Capacity);
+        assert_eq!(rejected.error, Error::capacity());
         resources.retire_reconfiguration_codes(proof).unwrap();
         resources.release(rejected.lease).unwrap();
         assert!(
@@ -811,7 +813,7 @@ mod tests {
         let mut other = make_resources(1, FIRST_UPLINK_CODE);
         let active = active.into_lease();
         let error = other.commit_reconfiguration(active, change).unwrap_err();
-        assert_eq!(error.error, Error::Identity);
+        assert_eq!(error.error, Error::identity());
         let change = error.change;
         let active = error.active;
         resources.cancel_reconfiguration(change).unwrap();

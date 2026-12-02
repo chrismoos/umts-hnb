@@ -2,6 +2,7 @@
 
 use crate::{
     dedicated_bearers::{BearerError, BearerId, UserRlcPolicy, UserRlcProfiles},
+    failure_site::Reason,
     radio_resources::{AllocatedRadio, RadioResources},
     rel99_plan::{CompiledRel99, Rel99PlanError},
     signalling::CommonSignalling,
@@ -141,8 +142,20 @@ pub struct Policy<'a> {
 }
 #[derive(Debug)]
 pub enum Error {
-    Identity,
-    Capacity,
+    Identity(
+        #[expect(
+            dead_code,
+            reason = "Retains typed failure context for Debug diagnostics."
+        )]
+        Reason,
+    ),
+    Capacity(
+        #[expect(
+            dead_code,
+            reason = "Retains typed failure context for Debug diagnostics."
+        )]
+        Reason,
+    ),
     CombinationBudget {
         #[expect(
             dead_code,
@@ -181,7 +194,14 @@ pub enum Error {
         )]
         interval: TransportInterval,
     },
-    Unsupported,
+    Unsupported(
+        #[expect(
+            dead_code,
+            reason = "Retains typed failure context for Debug diagnostics."
+        )]
+        Reason,
+    ),
+    Candidates(Vec<CandidateFailure>),
     Contract {
         #[cfg_attr(
             not(test),
@@ -246,6 +266,59 @@ pub enum Error {
         crate::signalling::SignallingError,
     ),
 }
+impl Error {
+    #[track_caller]
+    pub(crate) fn unsupported(reason: &'static str) -> Self {
+        Self::Unsupported(Reason::new(reason))
+    }
+
+    #[track_caller]
+    pub(crate) fn capacity(reason: &'static str) -> Self {
+        Self::Capacity(Reason::new(reason))
+    }
+}
+
+pub struct CandidateFailure {
+    downlink_sf: u16,
+    downlink_codes: usize,
+    error: Error,
+}
+
+impl std::fmt::Debug for CandidateFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "SF{}x{}: {:?}",
+            self.downlink_sf, self.downlink_codes, self.error
+        )
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct CandidateFailures(Vec<CandidateFailure>);
+
+impl CandidateFailures {
+    pub(crate) fn push(&mut self, physical: &NormalDpch, error: Error) {
+        match error {
+            Error::Candidates(nested) => self.0.extend(nested),
+            error => self.0.push(CandidateFailure {
+                downlink_sf: physical.downlink_sf,
+                downlink_codes: physical.downlink_codes.len(),
+                error,
+            }),
+        }
+    }
+
+    #[track_caller]
+    pub(crate) fn finish(mut self) -> Error {
+        match self.0.len() {
+            0 => Error::capacity("no physical channel candidate was tried"),
+            1 => self.0.pop().expect("one failure").error,
+            _ => Error::Candidates(self.0),
+        }
+    }
+}
+
 impl From<DedicatedError> for Error {
     fn from(error: DedicatedError) -> Self {
         Self::Configuration(error)
@@ -435,7 +508,9 @@ pub fn plan_initial(
         || policy.physical.len() > MAX_PHYSICAL_CANDIDATES
         || policy.maximum_combinations.get() > MAX_COMBINATIONS
     {
-        return Err(Error::Capacity);
+        return Err(Error::capacity(
+            "initial RAB count or physical candidate limits out of range",
+        ));
     }
     validate_new_rab_domains(rabs)?;
     let composition = compose::Composition::new(retained, policy.signalling)?;
@@ -445,10 +520,10 @@ pub fn plan_initial(
 
 fn validate_new_rab_domains(rabs: &[Rab<'_>]) -> Result<(), Error> {
     let Some(first) = rabs.first() else {
-        return Err(Error::Capacity);
+        return Err(Error::capacity("no RABs to plan"));
     };
     if rabs.iter().any(|rab| rab.domain != first.domain) {
-        return Err(Error::Unsupported);
+        return Err(Error::unsupported("one setup mixes CS and PS RABs"));
     }
     Ok(())
 }
@@ -466,7 +541,7 @@ fn compose_services(
     hsdpa: bool,
 ) -> Result<ComposedServices, Error> {
     if rabs.is_empty() || rabs.len() > MAX_RABS {
-        return Err(Error::Capacity);
+        return Err(Error::capacity("RAB count out of range"));
     }
     let mut new_rabs = Vec::with_capacity(rabs.len());
     let mut metadata = Vec::with_capacity(rabs.len());
@@ -496,7 +571,9 @@ fn compose_services(
                     maximum_blocks[1] = 0;
                     minimum_blocks[1] = 0;
                 } else if maximum_blocks[1] == 0 {
-                    return Err(Error::Unsupported);
+                    return Err(Error::unsupported(
+                        "UE is not on HSDPA but the packet profile gives the downlink DCH zero blocks",
+                    ));
                 } else {
                     minimum_blocks[0] = minimum_blocks[0].max(1);
                     minimum_blocks[1] = minimum_blocks[1].max(1);
@@ -518,7 +595,7 @@ fn compose_services(
                         .iter()
                         .map(|row| usize::from(row.subflow_bits[index]))
                         .max()
-                        .ok_or(Error::Capacity)?
+                        .ok_or_else(|| Error::capacity("RAB has no SDU format combinations"))?
                         .max(1);
                     let errors = match profile.contract.subflows[index].delivery {
                         qos::Delivery::No => ErrorDelivery::Discard,
@@ -604,7 +681,7 @@ fn finish_initial(
         metadata,
         policies,
     } = services;
-    let mut failure = Error::Capacity;
+    let mut failures = CandidateFailures::default();
     for physical in policy.physical {
         let result = (|| {
             let configuration =
@@ -653,17 +730,18 @@ fn finish_initial(
         })();
         match result {
             Ok(plan) => return Ok(plan),
-            Err(error) => failure = error,
+            Err(error) => failures.push(physical, error),
         }
     }
-    Err(failure)
+    Err(failures.finish())
 }
 
 #[cfg(test)]
 pub(crate) mod tests;
 
 /// The label names which identity check rejected a bearer re-plan.
-pub(crate) fn trace_identity(label: &str) -> Error {
+#[track_caller]
+pub(crate) fn trace_identity(label: &'static str) -> Error {
     tracing::debug!("Rel99 planner identity rejection: {label}");
-    Error::Identity
+    Error::Identity(Reason::new(label))
 }

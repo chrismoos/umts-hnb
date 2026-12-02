@@ -372,7 +372,7 @@ fn hsdpa_pool_failure_is_transactional_and_wrong_owner_returns_lease() {
         .unwrap();
     let occupied = first.occupied;
     let rejected = other.release_hsdpa(pool).unwrap_err();
-    assert_eq!(rejected.error, Error::Identity);
+    assert_eq!(rejected.error, Error::identity());
     assert_eq!(first.occupied, occupied);
     first.release_hsdpa(rejected.lease).unwrap();
     assert_eq!(first.occupied, original);
@@ -652,7 +652,7 @@ fn slot_reservation_tracks_exact_lease_until_cancel_or_release() {
     assert!(resources.slot_reserved(1));
 
     let rejected = foreign.cancel(first).unwrap_err();
-    assert_eq!(rejected.error, Error::Identity);
+    assert_eq!(rejected.error, Error::identity());
     assert!(resources.slot_reserved(0));
     assert!(resources.slot_reserved(1));
     resources.cancel(rejected.allocation).unwrap();
@@ -674,7 +674,7 @@ fn slot_reservation_tracks_exact_lease_until_cancel_or_release() {
 
     let peer_lease = peer.into_lease();
     let rejected = foreign.release(peer_lease).unwrap_err();
-    assert_eq!(rejected.error, Error::Identity);
+    assert_eq!(rejected.error, Error::identity());
     assert!(resources.slot_reserved(1));
     resources.release(rejected.lease).unwrap();
     assert!(!resources.slot_reserved(1));

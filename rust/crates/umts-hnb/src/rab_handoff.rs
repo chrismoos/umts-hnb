@@ -358,6 +358,14 @@ impl RabHandoff {
             .try_reserve_exact(assignment.setup.len())
             .map_err(|_| HandoffError::Capacity)?;
         setup_rabs.extend(assignment.setup.iter().map(|item| item.first.id.get()));
+        tracing::info!(
+            "RAB assignment request: key={:?} domain={:?} context={:?} serial={} {}",
+            request.key(),
+            request.domain(),
+            request.context(),
+            request.serial(),
+            crate::bearer_diagnostics::AssignmentSummary(assignment)
+        );
         self.pending.push_back(EncodedAssignment {
             committed: false,
             request: *request,

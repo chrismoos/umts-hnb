@@ -14,7 +14,7 @@ const MAXIMUM_COMBINATIONS: usize = 64;
 pub enum Error {
     Protocol(umts_iuh::Error),
     Unsupported,
-    Capacity,
+    Capacity(crate::failure_site::Reason),
 }
 
 impl From<umts_iuh::Error> for Error {
@@ -62,14 +62,18 @@ impl<'a> Requirements<'a> {
         if !(1..=MAXIMUM_SUBFLOWS).contains(&parameters.subflows.as_slice().len())
             || !(1..=MAXIMUM_COMBINATIONS).contains(&count)
         {
-            return Err(Error::Capacity);
+            return Err(Error::Capacity(crate::failure_site::Reason::new(
+                "RAB subflow count or SDU format combination count out of range",
+            )));
         }
         let maximum = parameters.effective_maximum().map_err(Error::from)?;
         let guaranteed = parameters.effective_guaranteed().map_err(Error::from)?;
         let mut combinations = Vec::new();
-        combinations
-            .try_reserve_exact(count)
-            .map_err(|_| Error::Capacity)?;
+        combinations.try_reserve_exact(count).map_err(|_| {
+            Error::Capacity(crate::failure_site::Reason::new(
+                "SDU format combination allocation failed",
+            ))
+        })?;
         for index in 0..count {
             combinations.push(parameters.combination(index).map_err(Error::from)?);
         }

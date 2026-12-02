@@ -372,7 +372,7 @@ fn initial_owner_power_policy_is_validated_before_charging_the_frame_pool() {
         if case == 0 {
             assert_eq!(result.as_ref().unwrap().identity(), identity);
         } else if case == 2 {
-            assert!(matches!(result, Err(OwnerBuildError::Identity)));
+            assert!(matches!(result, Err(OwnerBuildError::Identity(_))));
         } else {
             assert!(matches!(
                 result,
@@ -451,7 +451,7 @@ fn rejected_begin_preserves_allocation_and_releases_pool_before_valid_retry() {
         let rejected = owners
             .begin(prepared.allocation, &mut admission, receiver)
             .unwrap_err();
-        assert_eq!(rejected.error, AdmissionError::Identity);
+        assert_eq!(rejected.error, AdmissionError::identity());
         assert_eq!(rejected.allocation.receive_identity(), identity);
         assert!(admission.phase(identity).is_none());
         assert!(radio.dedicated_route(identity.ue).is_none());

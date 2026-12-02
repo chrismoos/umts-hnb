@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Improved logging for bearer setup failures.
+- Voice and data now work on handsets that omit their simultaneous HSDPA and DCH limits (iPhone 3GS).
+
 ## [0.1.2] - 2026-11-24
 
 - Fewer dropped connections when calls end, packet bearers are added and handsets park.

@@ -141,7 +141,7 @@ impl<C: Transport> AdditionalRabHost<'_, C> {
             let entry = self
                 .admission
                 .entry_mut(previous)
-                .ok_or(RabAdmissionError::Admission(AdmissionError::Identity))?;
+                .ok_or(RabAdmissionError::Admission(AdmissionError::identity()))?;
             if entry
                 .rab_assignment
                 .as_ref()
@@ -150,16 +150,16 @@ impl<C: Transport> AdditionalRabHost<'_, C> {
                 return Err(RabAdmissionError::Construction);
             }
             if entry.additional_assignments.len() >= MAX_ADDITIONAL_ASSIGNMENTS {
-                return Err(RabAdmissionError::Admission(AdmissionError::Capacity));
+                return Err(RabAdmissionError::Admission(AdmissionError::capacity()));
             }
             entry
                 .additional_assignments
                 .try_reserve_exact(1)
-                .map_err(|_| RabAdmissionError::Admission(AdmissionError::Capacity))?;
+                .map_err(|_| RabAdmissionError::Admission(AdmissionError::capacity()))?;
             let retained = self
                 .admission
                 .active_rabs(previous)
-                .ok_or(RabAdmissionError::Admission(AdmissionError::Phase))?;
+                .ok_or(RabAdmissionError::Admission(AdmissionError::phase()))?;
             let requested = pending
                 .assignment()
                 .setup
@@ -183,7 +183,7 @@ impl<C: Transport> AdditionalRabHost<'_, C> {
                 self.admission
                     .entry(previous)
                     .and_then(|entry| entry.inventory.as_ref())
-                    .ok_or(RabAdmissionError::Admission(AdmissionError::Phase))?
+                    .ok_or(RabAdmissionError::Admission(AdmissionError::phase()))?
                     .prepare_addition_with_current_connection(
                         pending.request(),
                         planned.rabs(),

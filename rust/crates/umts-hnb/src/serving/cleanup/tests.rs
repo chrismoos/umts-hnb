@@ -213,7 +213,7 @@ fn release_reporting_preserves_already_recorded_sibling_outcome() {
         .unwrap();
     let mut report = CleanupStep::default();
     let Some(State::Reporting(mut reporting)) =
-        report_rejected_release(rejected(pending), core.gateway(), &mut report)
+        report_rejected_release(rejected(pending), core.gateway(), &radio, &mut report)
     else {
         panic!("rolled back release must retain canonical reporting owner");
     };
@@ -237,12 +237,12 @@ fn release_reporting_preserves_already_recorded_sibling_outcome() {
 
 #[test]
 fn failed_release_reporting_keeps_exact_request_for_original_gateway_retry() {
-    let (core, _, pending) = release_rejection();
+    let (core, radio, pending) = release_rejection();
     let request = pending.request();
     let (foreign, _, _) = release_rejection();
     let mut report = CleanupStep::default();
     let Some(State::RejectedRelease(retained)) =
-        report_rejected_release(rejected(pending), foreign.gateway(), &mut report)
+        report_rejected_release(rejected(pending), foreign.gateway(), &radio, &mut report)
     else {
         panic!("foreign gateway must not consume the original rejected owner");
     };
@@ -257,7 +257,7 @@ fn failed_release_reporting_keeps_exact_request_for_original_gateway_retry() {
     ));
     let mut retry = CleanupStep::default();
     assert!(matches!(
-        report_rejected_release(retained, core.gateway(), &mut retry),
+        report_rejected_release(retained, core.gateway(), &radio, &mut retry),
         Some(State::Reporting(_))
     ));
 }

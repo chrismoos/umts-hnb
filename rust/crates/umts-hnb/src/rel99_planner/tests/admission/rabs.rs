@@ -305,7 +305,7 @@ fn selected_settings_factory_failure_preserves_all_rabs_and_retries_the_actual_a
             assert!(std::sync::Arc::ptr_eq(prepared.profiles.plan(), plan));
             assert!((17..=24).contains(&plan.configuration().physical().uplink_scrambling));
             failed_identity = Some(prepared.allocation.receive_identity());
-            Err(OwnerBuildError::Phase)
+            Err(OwnerBuildError::phase())
         }) {
             Err(rejected) => rejected,
             Ok(_) => panic!("rejected factory admitted owners"),
@@ -313,7 +313,7 @@ fn selected_settings_factory_failure_preserves_all_rabs_and_retries_the_actual_a
         assert_eq!(calls, 1);
         assert!(matches!(
             rejected.error,
-            RabAdmissionError::OwnerSettings(OwnerBuildError::Phase)
+            RabAdmissionError::OwnerSettings(OwnerBuildError::Phase(_))
         ));
         assert_eq!(rejected.pending.request(), request);
         assert_eq!(

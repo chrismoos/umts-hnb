@@ -74,7 +74,7 @@ fn pending_retirement_is_idempotent_and_rejects_stale_or_foreign_plane_attempts(
         .unwrap();
     assert!(matches!(
         packets.retire_attempt(foreign_ticket),
-        Err(packet_rabs::Error::Identity)
+        Err(packet_rabs::Error::Identity(_))
     ));
     assert!(packets.retire_attempt(second).unwrap());
     assert!(foreign.retire_attempt(foreign_ticket).unwrap());

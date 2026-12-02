@@ -36,11 +36,35 @@ pub(crate) use modification::{ModificationError, PacketModification};
 
 #[derive(Debug)]
 pub enum Error {
-    Capacity,
-    Identity,
+    Capacity(
+        #[expect(
+            dead_code,
+            reason = "Retains typed failure context for Debug diagnostics."
+        )]
+        crate::failure_site::FailureSite,
+    ),
+    Identity(
+        #[expect(
+            dead_code,
+            reason = "Retains typed failure context for Debug diagnostics."
+        )]
+        crate::failure_site::FailureSite,
+    ),
     Conflict,
-    Mapping,
-    Unsupported,
+    Mapping(
+        #[expect(
+            dead_code,
+            reason = "Retains typed failure context for Debug diagnostics."
+        )]
+        crate::failure_site::FailureSite,
+    ),
+    Unsupported(
+        #[expect(
+            dead_code,
+            reason = "Retains typed failure context for Debug diagnostics."
+        )]
+        crate::failure_site::FailureSite,
+    ),
     Protocol(
         #[expect(
             dead_code,
@@ -62,6 +86,28 @@ pub enum Error {
         )]
         io::Error,
     ),
+}
+
+impl Error {
+    #[track_caller]
+    pub(crate) fn capacity() -> Self {
+        Self::Capacity(crate::failure_site::FailureSite::here())
+    }
+
+    #[track_caller]
+    pub(crate) fn identity() -> Self {
+        Self::Identity(crate::failure_site::FailureSite::here())
+    }
+
+    #[track_caller]
+    pub(crate) fn mapping() -> Self {
+        Self::Mapping(crate::failure_site::FailureSite::here())
+    }
+
+    #[track_caller]
+    pub(crate) fn unsupported() -> Self {
+        Self::Unsupported(crate::failure_site::FailureSite::here())
+    }
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Reconciled {
@@ -93,28 +139,28 @@ impl RadioBinding {
         let evidence = match procedure.phase() {
             SetupPhase::Prepared => RadioEvidence::Prepared,
             SetupPhase::Complete => RadioEvidence::Completed,
-            _ => return Err(Error::Mapping),
+            _ => return Err(Error::mapping()),
         };
         if identity.ue != procedure.key()
             || !Arc::ptr_eq(plan.configuration(), procedure.configuration())
         {
-            return Err(Error::Mapping);
+            return Err(Error::mapping());
         }
         let mapping = procedure
             .rabs()
             .iter()
             .find(|item| item.identity == rab && item.domain == CnDomain::Ps)
-            .ok_or(Error::Mapping)?;
+            .ok_or(Error::mapping())?;
         let [bearer] = mapping.bearers.as_slice() else {
-            return Err(Error::Unsupported);
+            return Err(Error::unsupported());
         };
-        let bearer = BearerId::new(*bearer).map_err(|_| Error::Mapping)?;
+        let bearer = BearerId::new(*bearer).map_err(|_| Error::mapping())?;
         if plan
             .configuration()
             .bearer(bearer.get())
             .is_none_or(|rb| rb.domain != Some(CnDomain::Ps))
         {
-            return Err(Error::Mapping);
+            return Err(Error::mapping());
         }
         Ok(Self {
             identity,
@@ -136,26 +182,26 @@ impl RadioBinding {
             || accepted.identity().configuration <= accepted.previous_identity().configuration
             || !Arc::ptr_eq(accepted.configuration(), plan.configuration())
         {
-            return Err(Error::Mapping);
+            return Err(Error::mapping());
         }
         let mut matches = accepted
             .rabs()
             .iter()
             .filter(|item| item.identity == rab && item.domain == CnDomain::Ps);
-        let mapping = matches.next().ok_or(Error::Mapping)?;
+        let mapping = matches.next().ok_or(Error::mapping())?;
         if matches.next().is_some() {
-            return Err(Error::Mapping);
+            return Err(Error::mapping());
         }
         let [bearer] = mapping.bearers.as_slice() else {
-            return Err(Error::Unsupported);
+            return Err(Error::unsupported());
         };
-        let bearer = BearerId::new(*bearer).map_err(|_| Error::Mapping)?;
+        let bearer = BearerId::new(*bearer).map_err(|_| Error::mapping())?;
         if plan
             .configuration()
             .bearer(bearer.get())
             .is_none_or(|rb| rb.domain != Some(CnDomain::Ps))
         {
-            return Err(Error::Mapping);
+            return Err(Error::mapping());
         }
         Ok(Self {
             identity: accepted.identity(),
@@ -235,21 +281,25 @@ impl<T: BoundDatagrams> PacketRabs<T> {
             || advertised.is_unspecified()
             || advertised.is_ipv4() != local.is_ipv4()
         {
-            return Err(Error::Mapping);
+            return Err(Error::mapping());
         }
         let capacity = bearers.plane().capacity();
         let mut active = HashMap::new();
         let mut pending = HashMap::new();
         let mut cleanup_keys = Vec::new();
-        active.try_reserve(capacity).map_err(|_| Error::Capacity)?;
-        pending.try_reserve(capacity).map_err(|_| Error::Capacity)?;
+        active
+            .try_reserve(capacity)
+            .map_err(|_| Error::capacity())?;
+        pending
+            .try_reserve(capacity)
+            .map_err(|_| Error::capacity())?;
         cleanup_keys
             .try_reserve_exact(capacity)
-            .map_err(|_| Error::Capacity)?;
+            .map_err(|_| Error::capacity())?;
         let mut required_iu_reports = Vec::new();
         required_iu_reports
             .try_reserve_exact(capacity)
-            .map_err(|_| Error::Capacity)?;
+            .map_err(|_| Error::capacity())?;
         Ok(Self {
             bearers,
             active,
@@ -335,7 +385,7 @@ impl<T: BoundDatagrams> PacketRabs<T> {
     }
     #[cfg(test)]
     pub fn sequence_state(&mut self, key: RouteKey) -> Result<SequenceState, Error> {
-        let route = self.active.get(&key).ok_or(Error::Identity)?.ticket.route;
+        let route = self.active.get(&key).ok_or(Error::identity())?.ticket.route;
         self.bearers.sequence_state(route).map_err(Error::Binding)
     }
     pub fn prepare(
@@ -348,13 +398,13 @@ impl<T: BoundDatagrams> PacketRabs<T> {
         if authorization.rab() != item.first.id.get()
             || authorization.operation() != RabOperation::SetupOrModify
         {
-            return Err(Error::Identity);
+            return Err(Error::identity());
         }
         if request.domain() != Domain::Ps
             || request.key() != radio.identity.ue
             || radio.rab != item.first.id.get()
         {
-            return Err(Error::Identity);
+            return Err(Error::identity());
         }
         let key = RouteKey {
             connection: ConnectionKey {
@@ -368,13 +418,13 @@ impl<T: BoundDatagrams> PacketRabs<T> {
         }) || self.pending.iter().any(|(route, entry)| {
             route.connection == key.connection && !entry.ticket.request.same_connection(request)
         }) {
-            return Err(Error::Identity);
+            return Err(Error::identity());
         }
         if self.pending.contains_key(&key) {
             return Err(Error::Conflict);
         }
         if self.pending.len() == self.capacity {
-            return Err(Error::Capacity);
+            return Err(Error::capacity());
         }
         let effective = match self.active.get(&key) {
             Some(previous) => item.merged(&previous.requested).map_err(Error::Protocol)?,
@@ -385,7 +435,7 @@ impl<T: BoundDatagrams> PacketRabs<T> {
             .map_err(Error::Protocol)?;
         match radio.evidence {
             RadioEvidence::Completed => {
-                let active = self.active.get(&key).ok_or(Error::Mapping)?;
+                let active = self.active.get(&key).ok_or(Error::mapping())?;
                 if !Arc::ptr_eq(&active.plan, &radio.plan)
                     || effective.first.parameters != active.requested.first.parameters
                     || effective.first.nas_synchronization
@@ -393,19 +443,19 @@ impl<T: BoundDatagrams> PacketRabs<T> {
                     || effective.first.user_plane != active.requested.first.user_plane
                     || effective.first.handover != active.requested.first.handover
                 {
-                    return Err(Error::Mapping);
+                    return Err(Error::mapping());
                 }
             }
             RadioEvidence::Additional => {
                 if self.active.contains_key(&key) {
-                    return Err(Error::Mapping);
+                    return Err(Error::mapping());
                 }
             }
             RadioEvidence::Prepared => {}
         }
         let nas = effective.first.nas_synchronization_value();
         if nas != radio.nas {
-            return Err(Error::Mapping);
+            return Err(Error::mapping());
         }
         let user_plane = effective
             .first
@@ -415,7 +465,7 @@ impl<T: BoundDatagrams> PacketRabs<T> {
         if user_plane.mode != Mode::Transparent
             || user_plane.version_mask() & self.versions.get() == 0
         {
-            return Err(Error::Unsupported);
+            return Err(Error::unsupported());
         }
         let Peer::Ps { address, teid } = effective
             .first
@@ -425,10 +475,10 @@ impl<T: BoundDatagrams> PacketRabs<T> {
             .ip_peer(Domain::Ps)
             .map_err(Error::Protocol)?
         else {
-            return Err(Error::Identity);
+            return Err(Error::identity());
         };
         if address.is_unspecified() || address.is_ipv4() != self.local.is_ipv4() {
-            return Err(Error::Mapping);
+            return Err(Error::mapping());
         }
         let network = NetworkBinding {
             peer: SocketAddr::new(address, GTP_USER_PORT),
@@ -438,8 +488,8 @@ impl<T: BoundDatagrams> PacketRabs<T> {
                 next_downlink: effective.second.downlink_gtp_sequence,
             },
         };
-        let attempt = self.next_attempt.ok_or(Error::Capacity)?;
-        self.pending.try_reserve(1).map_err(|_| Error::Capacity)?;
+        let attempt = self.next_attempt.ok_or(Error::capacity())?;
+        self.pending.try_reserve(1).map_err(|_| Error::capacity())?;
         let (route, operation) = match self.active.get(&key) {
             Some(previous) => (
                 previous.ticket.route,
@@ -496,15 +546,15 @@ impl<T: BoundDatagrams> PacketRabs<T> {
             || authorization.rab() != key.rab
             || authorization.operation() != RabOperation::SetupOrModify
         {
-            return Err(Error::Identity);
+            return Err(Error::identity());
         }
         let setup = self.setup_outcome(ticket);
-        self.active.try_reserve(1).map_err(|_| Error::Capacity)?;
+        self.active.try_reserve(1).map_err(|_| Error::capacity())?;
         let pending = self
             .pending
             .get(&key)
             .filter(|pending| pending.ticket == ticket)
-            .ok_or(Error::Identity)?;
+            .ok_or(Error::identity())?;
         match pending.operation {
             Operation::New => self
                 .bearers
@@ -547,7 +597,7 @@ impl<T: BoundDatagrams> PacketRabs<T> {
             .pending
             .get(&ticket.key())
             .filter(|pending| pending.ticket == ticket)
-            .ok_or(Error::Identity)?;
+            .ok_or(Error::identity())?;
         if matches!(pending.operation, Operation::New) {
             self.bearers.release(ticket.route).map_err(Error::Binding)?;
         }
@@ -556,7 +606,7 @@ impl<T: BoundDatagrams> PacketRabs<T> {
     }
     pub fn retire_attempt(&mut self, ticket: Ticket) -> Result<bool, Error> {
         if !self.bearers.plane().owns_handle(ticket.route) {
-            return Err(Error::Identity);
+            return Err(Error::identity());
         }
         let key = ticket.key();
         // Old active cleanup must not cancel a newer pending modification of the same route.
@@ -667,7 +717,7 @@ impl<T: BoundDatagrams> PacketRabs<T> {
                     .any(|&(request, rab, _)| request == active.ticket.request && rab == key.rab)
             {
                 if self.required_iu_reports.len() == self.capacity {
-                    return Err(Error::Capacity);
+                    return Err(Error::capacity());
                 }
                 // TS 25.413 9.2.1.49: downlink data still queued here was never delivered.
                 let volume = self

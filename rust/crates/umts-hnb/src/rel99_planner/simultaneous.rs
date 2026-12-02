@@ -40,10 +40,7 @@ pub(super) fn resolve(
     let mut limits = Rel99Limits::from_report(report).map_err(Error::Capability)?;
     let hsdpa = hsdpa(report, policy);
     if hsdpa {
-        limits = report
-            .simultaneous_dch()
-            .ok_or(Error::Unsupported)?
-            .apply(limits);
+        limits = report.simultaneous_dch_or_lowest().apply(limits);
     }
     let coexistence =
         combined && policy.hsupa && matches!(report.hsupa(), hsupa::FddHsupa::Supported(_));
@@ -100,7 +97,11 @@ fn adapt(candidate: &NormalDpch, limits: &Rel99Limits) -> Result<NormalDpch, Err
             .find(|(sf, _)| {
                 *sf >= physical.downlink_sf && bits(*sf) <= limits.downlink_physical_bits
             })
-            .ok_or(Error::Unsupported)?;
+            .ok_or_else(|| {
+                Error::unsupported(
+                    "no downlink DPCH spreading factor fits the UE physical-channel bit limit",
+                )
+            })?;
         physical.downlink_sf = sf;
         physical.downlink_pilot_bits = pilots;
     }

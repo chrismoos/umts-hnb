@@ -209,7 +209,9 @@ pub fn plan_existing(
         || policy.physical.len() > MAX_PHYSICAL_CANDIDATES
         || policy.maximum_combinations.get() > MAX_COMBINATIONS
     {
-        return Err(Error::Capacity);
+        return Err(Error::capacity(
+            "additional RAB count or physical candidate limits out of range",
+        ));
     }
     super::validate_new_rab_domains(rabs)?;
     validate_active(&previous, active_rabs)?;
@@ -218,7 +220,9 @@ pub fn plan_existing(
             .iter()
             .any(|old| old.domain == rab.domain && old.rab == rab.request.first.id.get())
     }) {
-        return Err(Error::Unsupported);
+        return Err(Error::unsupported(
+            "RAB id is already active in this domain",
+        ));
     }
     let ComposedServices {
         composition,
@@ -230,7 +234,7 @@ pub fn plan_existing(
         rabs,
         policy.hsdpa,
     )?;
-    let mut failure = Error::Capacity;
+    let mut failures = super::CandidateFailures::default();
     // A higher spreading factor is tried last, because SF256 punctures the signalling DCH.
     let current = previous.configuration().physical().downlink_sf;
     let fitting = policy
@@ -301,10 +305,10 @@ pub fn plan_existing(
         })();
         match result {
             Ok(plan) => return Ok(plan),
-            Err(error) => failure = error,
+            Err(error) => failures.push(template, error),
         }
     }
-    Err(failure)
+    Err(failures.finish())
 }
 
 pub(super) fn validate_active(previous: &CompiledRel99, rabs: &[RabPlan]) -> Result<(), Error> {

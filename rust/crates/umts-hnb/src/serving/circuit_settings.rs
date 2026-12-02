@@ -155,7 +155,7 @@ impl CircuitPlan {
             .first
             .transport
             .as_ref()
-            .ok_or(InitialCircuitError::Configuration)?;
+            .ok_or(InitialCircuitError::configuration())?;
         let Peer::Cs(peer) =
             transport
                 .ip_peer(Domain::Cs)
@@ -164,27 +164,27 @@ impl CircuitPlan {
                     error,
                 })?
         else {
-            return Err(InitialCircuitError::Configuration);
+            return Err(InitialCircuitError::configuration());
         };
         if peer.is_ipv4() != self.local.is_ipv4() {
-            return Err(InitialCircuitError::Configuration);
+            return Err(InitialCircuitError::configuration());
         }
         let mask = rab
             .circuit_versions
-            .ok_or(InitialCircuitError::Configuration)?;
+            .ok_or(InitialCircuitError::configuration())?;
         let versions = Versions::new(mask)
             .ok()
             .and_then(|offered| self.versions.intersection(offered))
-            .ok_or(InitialCircuitError::Configuration)?;
+            .ok_or(InitialCircuitError::configuration())?;
         let initialization = match self.role {
             RustCircuitInitialization::Initiate => CircuitInitialization::Initiate(
                 self.negotiation
                     .restrict_to(versions)
-                    .map_err(|_| InitialCircuitError::Configuration)?,
+                    .map_err(|_| InitialCircuitError::configuration())?,
             ),
             RustCircuitInitialization::Receive => CircuitInitialization::Receive(versions),
         };
-        let ssrc = self.next_source.ok_or(InitialCircuitError::Capacity)?;
+        let ssrc = self.next_source.ok_or(InitialCircuitError::capacity())?;
         self.next_source = ssrc.get().checked_add(1).and_then(NonZeroU32::new);
         let source = RtpSource {
             sequence: self.sequence,

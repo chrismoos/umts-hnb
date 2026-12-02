@@ -53,12 +53,29 @@ impl ScramblingTree {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Error {
-    Identity,
-    Capacity,
-    Configuration,
+    Identity(crate::failure_site::FailureSite),
+    Capacity(crate::failure_site::FailureSite),
+    Configuration(crate::failure_site::FailureSite),
     MissingCapabilities,
     Capability(umts_rrc::capabilities::rel99::Error),
     Plan(Rel99PlanError),
+}
+
+impl Error {
+    #[track_caller]
+    pub(crate) fn identity() -> Self {
+        Self::Identity(crate::failure_site::FailureSite::here())
+    }
+
+    #[track_caller]
+    pub(crate) fn capacity() -> Self {
+        Self::Capacity(crate::failure_site::FailureSite::here())
+    }
+
+    #[track_caller]
+    pub(crate) fn configuration() -> Self {
+        Self::Configuration(crate::failure_site::FailureSite::here())
+    }
 }
 
 #[derive(Debug)]
@@ -160,25 +177,25 @@ impl RadioResources {
         uplink_codes: RangeInclusive<u32>,
     ) -> Result<Self, Error> {
         if uplink_codes.is_empty() || *uplink_codes.end() > MAX_UL_CODE {
-            return Err(Error::Configuration);
+            return Err(Error::configuration());
         }
         static NEXT: AtomicU64 = AtomicU64::new(NonZeroU64::MIN.get());
         let owner = NEXT
             .try_update(Ordering::Relaxed, Ordering::Relaxed, |value| {
                 value.checked_add(1)
             })
-            .map_err(|_| Error::Capacity)?;
+            .map_err(|_| Error::capacity())?;
         let mut occupied = [false; LEAVES];
         for code in cell.downlink_code_reservations() {
             if occupied[leaves(code)].iter().any(|used| *used) {
-                return Err(Error::Configuration);
+                return Err(Error::configuration());
             }
             occupied[leaves(code)].fill(true);
         }
         let mut reservations = Vec::new();
         reservations
             .try_reserve_exact(capacity.get())
-            .map_err(|_| Error::Capacity)?;
+            .map_err(|_| Error::capacity())?;
         reservations.resize_with(capacity.get(), || None);
         Ok(Self {
             epoch,
@@ -216,7 +233,7 @@ impl RadioResources {
             .capabilities(key)
             .ok_or(Error::MissingCapabilities)?;
         if report.key() != key {
-            return Err(Error::Identity);
+            return Err(Error::identity());
         }
         let capabilities = Rel99Limits::from_report(report).map_err(Error::Capability)?;
         capabilities
@@ -281,17 +298,17 @@ impl RadioResources {
     ) -> Result<(ScramblingTree, Vec<OvsfCode>), Error> {
         let count = physical.downlink_codes.len();
         if count == 0 || count > MAX_DL_CODES {
-            return Err(Error::Configuration);
+            return Err(Error::configuration());
         }
         let mut codes = Vec::new();
         codes
             .try_reserve_exact(count)
-            .map_err(|_| Error::Capacity)?;
+            .map_err(|_| Error::capacity())?;
         for (tree, borrow) in with_borrowing(trees) {
             codes.clear();
             for index in 0..physical.downlink_sf {
-                let code =
-                    OvsfCode::new(physical.downlink_sf, index).map_err(|_| Error::Configuration)?;
+                let code = OvsfCode::new(physical.downlink_sf, index)
+                    .map_err(|_| Error::configuration())?;
                 if self.code_free(tree, code, borrow, |_| false) {
                     codes.push(code);
                 }
@@ -300,7 +317,7 @@ impl RadioResources {
                 }
             }
         }
-        Err(Error::Capacity)
+        Err(Error::capacity())
     }
 
     fn code_free(
@@ -331,21 +348,21 @@ impl RadioResources {
     ) -> Result<AllocatedRadio, Error> {
         let slot = key.slot as usize;
         if key.epoch != self.epoch || slot >= self.reservations.len() {
-            return Err(Error::Identity);
+            return Err(Error::identity());
         }
         if self.reservations[slot].is_some() {
-            return Err(Error::Capacity);
+            return Err(Error::capacity());
         }
-        let serial = self.next.ok_or(Error::Capacity)?;
+        let serial = self.next.ok_or(Error::capacity())?;
         let mut uplink = *self.range.start();
         for used in self.uplink.range(self.range.clone()) {
             if *used > uplink {
                 break;
             }
-            uplink = uplink.checked_add(1).ok_or(Error::Capacity)?;
+            uplink = uplink.checked_add(1).ok_or(Error::capacity())?;
         }
         if uplink > *self.range.end() {
-            return Err(Error::Capacity);
+            return Err(Error::capacity());
         }
         let mut physical = template.physical().clone();
         let (tree, codes) = self.available_downlink_codes(&physical)?;
@@ -356,7 +373,7 @@ impl RadioResources {
         let configuration = Arc::new(
             template
                 .with_physical(physical)
-                .map_err(|_| Error::Configuration)?,
+                .map_err(|_| Error::configuration())?,
         );
         let plan = Arc::new(
             CompiledRel99::new(configuration, maximum_total_coded_bits, limits)
@@ -395,7 +412,7 @@ impl RadioResources {
             .is_some_and(|reservation| !matches!(&reservation.change, ReservationChange::Stable))
         {
             return Err(CancelError {
-                error: Error::Capacity,
+                error: Error::capacity(),
                 allocation,
             });
         }
@@ -405,14 +422,14 @@ impl RadioResources {
     }
     fn check(&self, lease: &RadioLease) -> Result<(), Error> {
         if lease.owner != self.owner || lease.key.epoch != self.epoch {
-            return Err(Error::Identity);
+            return Err(Error::identity());
         }
         self.reservations
             .get(lease.key.slot as usize)
             .and_then(Option::as_ref)
             .filter(|entry| entry.key == lease.key && entry.serial == lease.serial)
             .map(|_| ())
-            .ok_or(Error::Identity)
+            .ok_or(Error::identity())
     }
     /// All scheduled samples using the leased codes must have left the radio before reuse.
     /// Callers must retain any reconfiguration retirement proof until that drain is proven.
@@ -426,7 +443,7 @@ impl RadioResources {
             .is_some_and(|pool| pool.has_user(lease.key))
         {
             return Err(ReleaseError {
-                error: Error::Capacity,
+                error: Error::capacity(),
                 lease,
             });
         }
@@ -435,7 +452,7 @@ impl RadioResources {
             .is_some_and(|reservation| !matches!(&reservation.change, ReservationChange::Stable))
         {
             return Err(ReleaseError {
-                error: Error::Capacity,
+                error: Error::capacity(),
                 lease,
             });
         }

@@ -45,10 +45,34 @@ const RNC_UNABLE_TO_ESTABLISH_ALL_RFCS: u16 = 47;
 
 #[derive(Debug)]
 pub enum InitialCircuitError {
-    Phase,
-    Identity,
-    Capacity,
-    Configuration,
+    Phase(
+        #[expect(
+            dead_code,
+            reason = "Retains typed failure context for Debug diagnostics."
+        )]
+        crate::failure_site::FailureSite,
+    ),
+    Identity(
+        #[expect(
+            dead_code,
+            reason = "Retains typed failure context for Debug diagnostics."
+        )]
+        crate::failure_site::FailureSite,
+    ),
+    Capacity(
+        #[expect(
+            dead_code,
+            reason = "Retains typed failure context for Debug diagnostics."
+        )]
+        crate::failure_site::FailureSite,
+    ),
+    Configuration(
+        #[expect(
+            dead_code,
+            reason = "Retains typed failure context for Debug diagnostics."
+        )]
+        crate::failure_site::FailureSite,
+    ),
     Inventory(
         #[expect(
             dead_code,
@@ -131,6 +155,28 @@ pub enum InitialCircuitError {
         )]
         error: crate::dedicated_controller::DedicatedControlError,
     },
+}
+
+impl InitialCircuitError {
+    #[track_caller]
+    pub(crate) fn identity() -> Self {
+        Self::Identity(crate::failure_site::FailureSite::here())
+    }
+
+    #[track_caller]
+    pub(crate) fn capacity() -> Self {
+        Self::Capacity(crate::failure_site::FailureSite::here())
+    }
+
+    #[track_caller]
+    pub(crate) fn phase() -> Self {
+        Self::Phase(crate::failure_site::FailureSite::here())
+    }
+
+    #[track_caller]
+    pub(crate) fn configuration() -> Self {
+        Self::Configuration(crate::failure_site::FailureSite::here())
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -360,7 +406,7 @@ impl CircuitAssignment {
                 })
             || !core.rab_connection_current(self.request)
         {
-            return Err(InitialCircuitError::Identity);
+            return Err(InitialCircuitError::identity());
         }
         for (circuit, item) in self.circuits.iter_mut().zip(&pending.assignment().setup) {
             if !matches!(circuit.stage, Stage::Unprepared) {
@@ -402,7 +448,7 @@ impl CircuitAssignment {
             CircuitIngressTime::Playout(now) => (now.control, now.radio),
         };
         if budget.get() > MAX_SERVICE_VISITS {
-            return Err(InitialCircuitError::Configuration);
+            return Err(InitialCircuitError::configuration());
         }
 
         if identity.ue != self.request.key()
@@ -410,7 +456,7 @@ impl CircuitAssignment {
             || earliest_playout.epoch != identity.ue.epoch
             || !core.owns_rab_request(self.request)
         {
-            return Err(InitialCircuitError::Identity);
+            return Err(InitialCircuitError::identity());
         }
         for _ in 0..budget.get() {
             self.counters.visits = self.counters.visits.saturating_add(1);
@@ -520,10 +566,10 @@ impl CircuitAssignment {
         now: ControlTime,
     ) -> Result<CircuitProgress, InitialCircuitError> {
         if identity.ue != self.request.key() {
-            return Err(InitialCircuitError::Identity);
+            return Err(InitialCircuitError::identity());
         }
         if !core.gateway().owns_rab_request(self.request) {
-            return Err(InitialCircuitError::Identity);
+            return Err(InitialCircuitError::identity());
         }
         for circuit in &mut self.circuits {
             let rab = circuit.metadata.rab;
@@ -610,7 +656,7 @@ impl CircuitAssignment {
         cause: Cause,
     ) -> Result<CircuitProgress, InitialCircuitError> {
         if !core.gateway().owns_rab_request(self.request) {
-            return Err(InitialCircuitError::Identity);
+            return Err(InitialCircuitError::identity());
         }
         self.retire(voices)?;
         for circuit in &mut self.circuits {
@@ -691,12 +737,12 @@ impl CircuitAssignment {
                 .zip(&assignment.setup)
                 .any(|(rab, item)| rab.domain != CnDomain::Cs || rab.rab != item.first.id.get())
         {
-            return Err(InitialCircuitError::Identity);
+            return Err(InitialCircuitError::identity());
         }
         let mut circuits = Vec::new();
         circuits
             .try_reserve_exact(metadata.len())
-            .map_err(|_| InitialCircuitError::Capacity)?;
+            .map_err(|_| InitialCircuitError::capacity())?;
         circuits.extend(metadata.into_iter().map(|metadata| Circuit {
             metadata,
             stage: Stage::Unprepared,
@@ -874,30 +920,30 @@ impl Rel99Admission {
     ) -> Result<CircuitProgress, InitialCircuitError> {
         let entry = self
             .entry_mut(identity)
-            .ok_or(InitialCircuitError::Identity)?;
+            .ok_or(InitialCircuitError::identity())?;
         if matches!(
             entry.lifecycle.phase(),
             AdmissionPhase::Active | AdmissionPhase::Stopping | AdmissionPhase::Retired
         ) || entry.procedure.phase() != SetupPhase::Prepared
         {
-            return Err(InitialCircuitError::Phase);
+            return Err(InitialCircuitError::phase());
         }
         let source = entry
             .rab_assignment
             .as_ref()
-            .ok_or(InitialCircuitError::Identity)?;
+            .ok_or(InitialCircuitError::identity())?;
         let state = entry
             .circuit_assignment
             .as_mut()
-            .ok_or(InitialCircuitError::Phase)?;
+            .ok_or(InitialCircuitError::phase())?;
         let plan = entry
             .pool
             .as_ref()
-            .ok_or(InitialCircuitError::Phase)?
+            .ok_or(InitialCircuitError::phase())?
             .plan();
         state.prepare(
             CircuitPreparation {
-                pending: source.selection().ok_or(InitialCircuitError::Identity)?,
+                pending: source.selection().ok_or(InitialCircuitError::identity())?,
                 identity,
                 plan,
                 gateway: core,
@@ -957,12 +1003,12 @@ impl Rel99Admission {
     ) -> Result<CircuitProgress, InitialCircuitError> {
         let entry = self
             .entry_mut(identity)
-            .ok_or(InitialCircuitError::Identity)?;
+            .ok_or(InitialCircuitError::identity())?;
         if matches!(
             entry.lifecycle.phase(),
             AdmissionPhase::Stopping | AdmissionPhase::Retired
         ) {
-            return Err(InitialCircuitError::Phase);
+            return Err(InitialCircuitError::phase());
         }
         // A retained frame is already filled even when its worker command is backpressured.
         let earliest_playout = match entry.frame.as_ref() {
@@ -972,7 +1018,7 @@ impl Rel99Admission {
                     .start
                     .index
                     .checked_add(CHIPS_PER_FRAME)
-                    .ok_or(InitialCircuitError::Configuration)?,
+                    .ok_or(InitialCircuitError::configuration())?,
             },
             None => entry.next_frame,
         };
@@ -980,7 +1026,7 @@ impl Rel99Admission {
         let state = entry
             .circuit_assignment
             .as_mut()
-            .ok_or(InitialCircuitError::Phase)?;
+            .ok_or(InitialCircuitError::phase())?;
         state.service(
             CircuitService {
                 identity,
@@ -1005,14 +1051,14 @@ impl Rel99Admission {
     ) -> Result<CircuitProgress, InitialCircuitError> {
         let entry = self
             .entry_mut(identity)
-            .ok_or(InitialCircuitError::Identity)?;
+            .ok_or(InitialCircuitError::identity())?;
         if entry.lifecycle.phase() != AdmissionPhase::Active {
-            return Err(InitialCircuitError::Phase);
+            return Err(InitialCircuitError::phase());
         }
         let state = entry
             .circuit_assignment
             .as_mut()
-            .ok_or(InitialCircuitError::Phase)?;
+            .ok_or(InitialCircuitError::phase())?;
         let progress = state.complete(identity, core, voices, receive, now)?;
         let outcomes = state.outcome_ids();
         let request = state.request;
@@ -1044,7 +1090,7 @@ impl RetiredAdmission {
         let state = self
             .circuit_assignment
             .as_mut()
-            .ok_or(InitialCircuitError::Phase)?;
+            .ok_or(InitialCircuitError::phase())?;
         state.finish_failure(core, voices, now, cause)
     }
 }
@@ -1055,7 +1101,7 @@ fn authorized<C: Transport>(
     rab: u8,
 ) -> Result<bool, InitialCircuitError> {
     if !core.owns_rab_request(request) {
-        return Err(InitialCircuitError::Identity);
+        return Err(InitialCircuitError::identity());
     }
     super::rabs::authorization(core, request, rab)
         .map(|proof| proof.is_some())
@@ -1091,11 +1137,11 @@ fn prepare(
         .first
         .transport
         .as_ref()
-        .ok_or(InitialCircuitError::Identity)?
+        .ok_or(InitialCircuitError::identity())?
         .ip_peer(Domain::Cs)
         .map_err(|error| InitialCircuitError::Protocol { rab, error })?
     else {
-        return Err(InitialCircuitError::Identity);
+        return Err(InitialCircuitError::identity());
     };
     let endpoint = RtpEndpoint::bind(settings.local)
         .map_err(|error| InitialCircuitError::Io { rab, error })?;
@@ -1104,7 +1150,7 @@ fn prepare(
         .map_err(|error| InitialCircuitError::Io { rab, error })?;
     let address = settings.advertised.unwrap_or(local.ip());
     if address.is_unspecified() || address.is_multicast() || address.is_ipv4() != local.is_ipv4() {
-        return Err(InitialCircuitError::Configuration);
+        return Err(InitialCircuitError::configuration());
     }
     let mut setup = Setup::new(rab);
     setup.address = Some(
@@ -1116,7 +1162,7 @@ fn prepare(
     let bearers = metadata
         .bearers
         .iter()
-        .map(|id| BearerId::new(*id).map_err(|_| InitialCircuitError::Identity))
+        .map(|id| BearerId::new(*id).map_err(|_| InitialCircuitError::identity()))
         .collect::<Result<Vec<_>, _>>()?;
     let implemented = match settings.initialization {
         CircuitInitialization::Initiate(settings) => settings.supported(),
@@ -1125,14 +1171,14 @@ fn prepare(
     let versions = Versions::new(
         metadata
             .circuit_versions
-            .ok_or(InitialCircuitError::Identity)?,
+            .ok_or(InitialCircuitError::identity())?,
     )
-    .map_err(|_| InitialCircuitError::Configuration)?
+    .map_err(|_| InitialCircuitError::configuration())?
     .intersection(implemented)
-    .ok_or(InitialCircuitError::Configuration)?;
+    .ok_or(InitialCircuitError::configuration())?;
     let interval = metadata
         .circuit_interval
-        .ok_or(InitialCircuitError::Identity)?;
+        .ok_or(InitialCircuitError::identity())?;
     let frames = match interval {
         umts_rrc::transport::TransportInterval::Ms10 => 1,
         umts_rrc::transport::TransportInterval::Ms20 => 2,
@@ -1140,12 +1186,12 @@ fn prepare(
         umts_rrc::transport::TransportInterval::Ms80 => 8,
     };
     let interval_chips =
-        NonZeroU64::new(frames * CHIPS_PER_FRAME).ok_or(InitialCircuitError::Configuration)?;
+        NonZeroU64::new(frames * CHIPS_PER_FRAME).ok_or(InitialCircuitError::configuration())?;
     let parameters = item
         .first
         .parameters
         .as_ref()
-        .ok_or(InitialCircuitError::Identity)?;
+        .ok_or(InitialCircuitError::identity())?;
     let delivery = parameters
         .subflows
         .as_slice()

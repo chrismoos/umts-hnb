@@ -33,7 +33,7 @@ impl<T: Transport> CommonController<T> {
         crate::rel99_admission::AdmissionError,
     > {
         let (Some(admission), Some(receive)) = (&mut self.admission, &mut self.dedicated) else {
-            return Err(crate::rel99_admission::AdmissionError::Phase);
+            return Err(crate::rel99_admission::AdmissionError::phase());
         };
         admission.take_failed_change(identity, &mut self.radio, receive, resources)
     }

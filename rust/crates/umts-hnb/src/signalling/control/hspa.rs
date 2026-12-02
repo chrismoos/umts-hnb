@@ -503,13 +503,6 @@ impl CommonSignalling {
         ) {
             return Err(SignallingError::Phase);
         }
-        if let Some(failure) = procedure.failure() {
-            super::log_bearer_failure(
-                "RADIO BEARER RECONFIGURATION FAILURE",
-                procedure.key(),
-                &failure.failure_cause,
-            );
-        }
         context.protection.require_recovery(None);
         self.refresh_control_status(procedure.key());
         Ok(())

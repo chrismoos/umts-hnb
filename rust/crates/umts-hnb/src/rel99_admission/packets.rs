@@ -21,9 +21,27 @@ use umts_user_plane::packet::BoundDatagrams;
 
 #[derive(Debug)]
 pub enum InitialPacketError {
-    Phase,
-    Identity,
-    Capacity,
+    Phase(
+        #[expect(
+            dead_code,
+            reason = "Retains typed failure context for Debug diagnostics."
+        )]
+        crate::failure_site::FailureSite,
+    ),
+    Identity(
+        #[expect(
+            dead_code,
+            reason = "Retains typed failure context for Debug diagnostics."
+        )]
+        crate::failure_site::FailureSite,
+    ),
+    Capacity(
+        #[expect(
+            dead_code,
+            reason = "Retains typed failure context for Debug diagnostics."
+        )]
+        crate::failure_site::FailureSite,
+    ),
     Inventory(
         #[expect(
             dead_code,
@@ -64,6 +82,23 @@ pub enum InitialPacketError {
         )]
         error: umts_core::Error,
     },
+}
+
+impl InitialPacketError {
+    #[track_caller]
+    pub(crate) fn identity() -> Self {
+        Self::Identity(crate::failure_site::FailureSite::here())
+    }
+
+    #[track_caller]
+    pub(crate) fn capacity() -> Self {
+        Self::Capacity(crate::failure_site::FailureSite::here())
+    }
+
+    #[track_caller]
+    pub(crate) fn phase() -> Self {
+        Self::Phase(crate::failure_site::FailureSite::here())
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -154,12 +189,12 @@ impl PacketAssignment {
     ) -> Result<Self, InitialPacketError> {
         let pending = selection.pending();
         if pending.request().domain() != Domain::Ps || pending.assignment().setup.is_empty() {
-            return Err(InitialPacketError::Identity);
+            return Err(InitialPacketError::identity());
         }
         let mut stages = Vec::new();
         stages
             .try_reserve_exact(pending.assignment().setup.len())
-            .map_err(|_| InitialPacketError::Capacity)?;
+            .map_err(|_| InitialPacketError::capacity())?;
         stages.extend(
             pending
                 .assignment()
@@ -186,12 +221,12 @@ impl PacketAssignment {
             || pending.assignment().setup.is_empty()
             || self.stages.len() != pending.assignment().setup.len()
         {
-            return Err(InitialPacketError::Identity);
+            return Err(InitialPacketError::identity());
         }
         let rab = self
             .stages
             .first()
-            .ok_or(InitialPacketError::Identity)?
+            .ok_or(InitialPacketError::identity())?
             .rab();
         core.check_rab_connection(self.request)
             .map_err(|error| InitialPacketError::Core { rab, error })?;
@@ -230,7 +265,7 @@ impl PacketAssignment {
         now: ControlTime,
     ) -> Result<PacketProgress, InitialPacketError> {
         if !core.gateway().owns_rab_request(self.request) {
-            return Err(InitialPacketError::Identity);
+            return Err(InitialPacketError::identity());
         }
         if self.stages.iter().any(|stage| {
             matches!(
@@ -242,7 +277,7 @@ impl PacketAssignment {
                     }
             )
         }) {
-            return Err(InitialPacketError::Phase);
+            return Err(InitialPacketError::phase());
         }
         for stage in &mut self.stages {
             let rab = stage.rab();
@@ -372,7 +407,7 @@ impl PacketAssignment {
         cause: Cause,
     ) -> Result<PacketProgress, InitialPacketError> {
         if !core.gateway().owns_rab_request(self.request) {
-            return Err(InitialPacketError::Identity);
+            return Err(InitialPacketError::identity());
         }
         self.retire(packets)?;
         for stage in &mut self.stages {
@@ -412,29 +447,29 @@ impl Rel99Admission {
     ) -> Result<PacketProgress, InitialPacketError> {
         let entry = self
             .entry_mut(identity)
-            .ok_or(InitialPacketError::Identity)?;
+            .ok_or(InitialPacketError::identity())?;
         if matches!(
             entry.lifecycle.phase(),
             AdmissionPhase::Active | AdmissionPhase::Stopping | AdmissionPhase::Retired
         ) || entry.procedure.phase() != SetupPhase::Prepared
         {
-            return Err(InitialPacketError::Phase);
+            return Err(InitialPacketError::phase());
         }
         let source = entry
             .rab_assignment
             .as_ref()
-            .ok_or(InitialPacketError::Identity)?;
+            .ok_or(InitialPacketError::identity())?;
         let pending = source.pending();
         if pending.request().domain() != Domain::Ps {
-            return Err(InitialPacketError::Identity);
+            return Err(InitialPacketError::identity());
         }
         let state = entry
             .packet_assignment
             .as_mut()
-            .ok_or(InitialPacketError::Phase)?;
+            .ok_or(InitialPacketError::phase())?;
         let plan = entry.pool.as_ref().expect("live frame pool").plan().clone();
         state.prepare(
-            source.selection().ok_or(InitialPacketError::Identity)?,
+            source.selection().ok_or(InitialPacketError::identity())?,
             PacketRadio::InitialPrepared {
                 identity,
                 plan: &plan,
@@ -455,14 +490,14 @@ impl Rel99Admission {
     ) -> Result<PacketProgress, InitialPacketError> {
         let entry = self
             .entry_mut(identity)
-            .ok_or(InitialPacketError::Identity)?;
+            .ok_or(InitialPacketError::identity())?;
         if entry.lifecycle.phase() != AdmissionPhase::Active {
-            return Err(InitialPacketError::Phase);
+            return Err(InitialPacketError::phase());
         }
         let state = entry
             .packet_assignment
             .as_mut()
-            .ok_or(InitialPacketError::Phase)?;
+            .ok_or(InitialPacketError::phase())?;
         let (progress, outcomes, request) = {
             let progress = state.complete(core, packets, receive, now)?;
             let outcomes = state.outcome_ids();
@@ -497,7 +532,7 @@ impl RetiredAdmission {
         let state = self
             .packet_assignment
             .as_mut()
-            .ok_or(InitialPacketError::Phase)?;
+            .ok_or(InitialPacketError::phase())?;
         state.finish_failure(core, packets, now, cause)
     }
 }
@@ -508,7 +543,7 @@ fn authorization<C: Transport>(
     rab: u8,
 ) -> Result<Option<RabAuthorization<'_>>, InitialPacketError> {
     if !core.owns_rab_request(request) {
-        return Err(InitialPacketError::Identity);
+        return Err(InitialPacketError::identity());
     }
     super::rabs::authorization(core, request, rab)
         .map_err(|error| InitialPacketError::Core { rab, error })

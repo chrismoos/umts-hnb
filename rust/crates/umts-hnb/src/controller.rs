@@ -400,7 +400,7 @@ impl<T: Transport> CommonController<T> {
     {
         self.admission
             .as_mut()
-            .ok_or(crate::rel99_admission::AdmissionError::Configuration)?
+            .ok_or(crate::rel99_admission::AdmissionError::configuration())?
             .take_retired(identity)
     }
     pub fn finish_packet_failure_dch<D: umts_user_plane::packet::BoundDatagrams>(

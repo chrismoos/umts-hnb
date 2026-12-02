@@ -131,9 +131,9 @@ pub struct HsupaUserReleaseError {
 impl RadioResources {
     pub fn reserve_hsupa(&mut self) -> Result<HsupaCodeLease, Error> {
         if self.hsupa.is_some() {
-            return Err(Error::Capacity);
+            return Err(Error::capacity());
         }
-        let serial = self.next.ok_or(Error::Capacity)?;
+        let serial = self.next.ok_or(Error::capacity())?;
         for index in 0..INDICATOR_SF {
             let indicator = OvsfCode::new(INDICATOR_SF, index).expect("bounded indicator code");
             if self.occupied[leaves(indicator)].iter().any(|used| *used) {
@@ -164,7 +164,7 @@ impl RadioResources {
                 },
             });
         }
-        Err(Error::Capacity)
+        Err(Error::capacity())
     }
 
     #[cfg(test)]
@@ -185,33 +185,33 @@ impl RadioResources {
     ) -> Result<HsupaUserLease, Error> {
         self.check(radio)?;
         if relative_combination.is_some_and(|combination| combination >= COMBINATIONS) {
-            return Err(Error::Configuration);
+            return Err(Error::configuration());
         }
         let retained = self
             .hsupa
             .as_mut()
             .filter(|retained| pool.owner == self.owner && retained.serial == pool.serial)
-            .ok_or(Error::Identity)?;
+            .ok_or(Error::identity())?;
         if retained.has_user(radio.key) {
-            return Err(Error::Capacity);
+            return Err(Error::capacity());
         }
         let index = retained
             .users
             .iter()
             .position(Option::is_none)
-            .ok_or(Error::Capacity)?;
+            .ok_or(Error::capacity())?;
         let mut free = retained
             .occupied
             .iter()
             .enumerate()
             .filter_map(|(index, used)| (!used).then_some(index as u8));
-        let acknowledgement = free.next().ok_or(Error::Capacity)?;
+        let acknowledgement = free.next().ok_or(Error::capacity())?;
         let relative = if relative_combination.is_some() {
-            Some(free.next().ok_or(Error::Capacity)?)
+            Some(free.next().ok_or(Error::capacity())?)
         } else {
             None
         };
-        let serial = self.next.ok_or(Error::Capacity)?;
+        let serial = self.next.ok_or(Error::capacity())?;
         let user = User {
             key: radio.key,
             serial,
@@ -245,7 +245,7 @@ impl RadioResources {
                 && pool.users.get(lease.index) == Some(&Some(lease.user))
         }) else {
             return Err(HsupaUserReleaseError {
-                error: Error::Identity,
+                error: Error::identity(),
                 lease,
             });
         };
@@ -266,13 +266,13 @@ impl RadioResources {
             .filter(|pool| lease.owner == self.owner && pool.serial == lease.serial)
         else {
             return Err(HsupaReleaseError {
-                error: Error::Identity,
+                error: Error::identity(),
                 lease,
             });
         };
         if pool.users.iter().any(Option::is_some) {
             return Err(HsupaReleaseError {
-                error: Error::Capacity,
+                error: Error::capacity(),
                 lease,
             });
         }

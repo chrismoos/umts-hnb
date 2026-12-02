@@ -396,7 +396,7 @@ fn managed_packet_request(derived: bool) {
             &mut env.packets,
             &mut voices
         ),
-        Err(AdditionMediaError::Admission(AdmissionError::Phase))
+        Err(AdditionMediaError::Admission(AdmissionError::Phase(_)))
     ));
     assert_eq!(
         env.admission

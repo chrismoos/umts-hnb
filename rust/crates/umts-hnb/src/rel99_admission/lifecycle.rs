@@ -63,12 +63,12 @@ impl Lifecycle {
 
     pub(super) fn advance(&mut self, next: AdmissionPhase) -> Result<(), AdmissionError> {
         if !matches!(self, Self::Initial(_)) {
-            return Err(AdmissionError::Phase);
+            return Err(AdmissionError::phase());
         }
         *self = if next == AdmissionPhase::Active {
             Self::Active(Transition::Idle)
         } else {
-            Self::Initial(InitialPhase::from_phase(next).ok_or(AdmissionError::Phase)?)
+            Self::Initial(InitialPhase::from_phase(next).ok_or(AdmissionError::phase())?)
         };
         Ok(())
     }
@@ -198,7 +198,7 @@ mod tests {
         assert!(state.is_idle());
         assert_eq!(
             state.advance(AdmissionPhase::Preparing),
-            Err(AdmissionError::Phase)
+            Err(AdmissionError::phase())
         );
         assert_eq!(state.phase(), AdmissionPhase::Active);
         state.stop();
@@ -214,13 +214,13 @@ mod tests {
         let mut state = Lifecycle::initial();
         assert_eq!(
             state.advance(AdmissionPhase::Retired),
-            Err(AdmissionError::Phase)
+            Err(AdmissionError::phase())
         );
         assert_eq!(state.phase(), AdmissionPhase::Preparing);
         state.stop();
         assert_eq!(
             state.advance(AdmissionPhase::Active),
-            Err(AdmissionError::Phase)
+            Err(AdmissionError::phase())
         );
         assert_eq!(state.phase(), AdmissionPhase::Stopping);
     }

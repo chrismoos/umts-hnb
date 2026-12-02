@@ -142,6 +142,37 @@ impl ConfiguredPolicy {
         })
     }
 
+    pub fn log_summary(&self) {
+        tracing::info!(
+            "Bearer planner: hsdpa={} hsupa={} rel99_packet={} max_combinations={} max_coded_bits={} max_transport_coded_bits={} max_user_storage_bytes={} signalling=[ul={} dl={} tti={:?} blocks={} um_ul_bits={} um_dl_bits={}]",
+            self.hsdpa,
+            self.hsupa,
+            self.rel99_packet_allowed,
+            self.maximum_combinations,
+            self.maximum_total_coded_bits,
+            self.transport.maximum_coded_bits,
+            self.maximum_user_storage_bytes,
+            CodingSummary(self.signalling.uplink),
+            CodingSummary(self.signalling.downlink),
+            self.signalling.interval,
+            self.signalling.maximum_blocks,
+            self.signalling.um_uplink_bits,
+            self.signalling.um_downlink_bits,
+        );
+        for (index, physical) in self.physical.iter().enumerate() {
+            tracing::info!(
+                "Bearer planner physical candidate {index}: dl_sf={} dl_codes={} dl_tfci={} ul_min_sf={} ul_dpdch={} ul_tfci={}",
+                physical.downlink_sf,
+                physical.downlink_codes.len(),
+                physical.downlink_tfci,
+                physical.uplink_minimum_sf,
+                physical.uplink_dpdch_count,
+                physical.uplink_tfci,
+            );
+        }
+        self.services.log_summary();
+    }
+
     pub fn validate_rel99_packet_setup(&self, domain: umts_types::CnDomain) -> Result<()> {
         ensure!(
             domain != umts_types::CnDomain::Ps || self.rel99_packet_allowed,
@@ -185,7 +216,7 @@ impl ConfiguredPolicy {
         rabs: &[Rab<'_>],
         resources: &crate::radio_resources::RadioResources,
     ) -> Result<PlannedInitial, Error> {
-        let mut failure = Error::Capacity;
+        let mut failures = super::CandidateFailures::default();
         let mut secondary = None;
         let report = signalling.capabilities(key).ok_or(Error::Resources(
             crate::radio_resources::Error::MissingCapabilities,
@@ -219,10 +250,10 @@ impl ConfiguredPolicy {
                     }
                     secondary.get_or_insert(plan);
                 }
-                Err(error) => failure = error,
+                Err(error) => failures.push(physical, error),
             }
         }
-        secondary.ok_or(failure)
+        secondary.ok_or_else(|| failures.finish())
     }
 
     pub fn plan_existing(
@@ -280,3 +311,15 @@ pub(super) fn coding(config: &R99Coding) -> Result<Coding> {
 
 #[cfg(test)]
 mod tests;
+
+pub(super) struct CodingSummary(pub Coding);
+
+impl std::fmt::Display for CodingSummary {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.0.channel {
+            ChannelCoding::Convolutional(rate) => write!(f, "conv-{rate:?}")?,
+            ChannelCoding::Turbo => f.write_str("turbo")?,
+        }
+        write!(f, "/crc-{:?}", self.0.crc)
+    }
+}

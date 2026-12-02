@@ -210,12 +210,12 @@ fn original_or_setup_assignment_cannot_be_reused_as_release_authority() {
         env.link.gateway(),
     )
     .unwrap_err();
-    assert!(matches!(rejected.error, CoreReleaseError::Identity));
+    assert!(matches!(rejected.error, CoreReleaseError::Identity(_)));
     assert_eq!(rejected.pending.request(), request);
     let pending = assignment(&mut env, 8, vec![ps_request(PACKET_RATE)], &[], false);
     let request = pending.request();
     let rejected = prepare(&env, pending).unwrap_err();
-    assert!(matches!(rejected.error, CoreReleaseError::Identity));
+    assert!(matches!(rejected.error, CoreReleaseError::Identity(_)));
     assert_eq!(rejected.pending.request(), request);
 }
 
@@ -247,7 +247,7 @@ fn release_collects_every_cs_subflow_and_rejects_partial_or_duplicate_metadata()
             env.link.gateway(),
         )
         .unwrap_err();
-        assert!(matches!(rejected.error, CoreReleaseError::Mapping));
+        assert!(matches!(rejected.error, CoreReleaseError::Mapping(_)));
         assert_eq!(rejected.pending.request(), request);
     }
 }

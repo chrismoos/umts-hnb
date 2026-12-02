@@ -69,9 +69,27 @@ impl ReleaseRabRecord for crate::rel99_admission::ActiveRab {
 
 #[derive(Debug)]
 pub enum CoreReleaseError {
-    Identity,
-    Mapping,
-    Capacity,
+    Identity(
+        #[expect(
+            dead_code,
+            reason = "Retains typed failure context for Debug diagnostics."
+        )]
+        crate::failure_site::FailureSite,
+    ),
+    Mapping(
+        #[expect(
+            dead_code,
+            reason = "Retains typed failure context for Debug diagnostics."
+        )]
+        crate::failure_site::FailureSite,
+    ),
+    Capacity(
+        #[expect(
+            dead_code,
+            reason = "Retains typed failure context for Debug diagnostics."
+        )]
+        crate::failure_site::FailureSite,
+    ),
     NoRadioChange,
     Authority(
         #[cfg_attr(
@@ -90,6 +108,23 @@ pub enum CoreReleaseError {
         )]
         AdmissionError,
     ),
+}
+
+impl CoreReleaseError {
+    #[track_caller]
+    pub(crate) fn identity() -> Self {
+        Self::Identity(crate::failure_site::FailureSite::here())
+    }
+
+    #[track_caller]
+    pub(crate) fn capacity() -> Self {
+        Self::Capacity(crate::failure_site::FailureSite::here())
+    }
+
+    #[track_caller]
+    pub(crate) fn mapping() -> Self {
+        Self::Mapping(crate::failure_site::FailureSite::here())
+    }
 }
 pub struct RejectedRabRelease {
     pub error: CoreReleaseError,
@@ -275,7 +310,7 @@ impl RabReleaseRequest {
                 || pending.assignment().release.is_empty()
                 || !gateway.rab_connection_current(request)
             {
-                return Err(CoreReleaseError::Identity);
+                return Err(CoreReleaseError::identity());
             }
             if !gateway.same_rab_owner(request) || !pending.confirm(gateway) {
                 return Err(CoreReleaseError::Authority(umts_core::Error::Session(
@@ -297,7 +332,7 @@ impl RabReleaseRequest {
                     continue;
                 }
                 if active != rab.bearers().len() {
-                    return Err(CoreReleaseError::Mapping);
+                    return Err(CoreReleaseError::mapping());
                 }
                 for id in rab.bearers() {
                     let index = usize::from(*id);
@@ -308,7 +343,7 @@ impl RabReleaseRequest {
                             .bearer(*id)
                             .is_none_or(|rb| rb.domain != Some(domain))
                     {
-                        return Err(CoreReleaseError::Mapping);
+                        return Err(CoreReleaseError::mapping());
                     }
                     membership[index] = true;
                 }
@@ -320,16 +355,16 @@ impl RabReleaseRequest {
                 .filter(|rb| rb.domain == Some(domain))
                 .any(|rb| !membership.get(usize::from(rb.id)).copied().unwrap_or(false))
             {
-                return Err(CoreReleaseError::Mapping);
+                return Err(CoreReleaseError::mapping());
             }
             let mut items = Vec::new();
             items
                 .try_reserve_exact(pending.assignment().release.len())
-                .map_err(|_| CoreReleaseError::Capacity)?;
+                .map_err(|_| CoreReleaseError::capacity())?;
             let mut bearers = Vec::new();
             bearers
                 .try_reserve_exact(MAX_RBS)
-                .map_err(|_| CoreReleaseError::Capacity)?;
+                .map_err(|_| CoreReleaseError::capacity())?;
             let mut selected = [false; MAX_RBS];
             for release in &pending.assignment().release {
                 let rab = release.id.get();
@@ -361,24 +396,24 @@ impl RabReleaseRequest {
                     };
                     if owner.is_none_or(|owner| owner == request || !owner.same_connection(request))
                     {
-                        return Err(CoreReleaseError::Identity);
+                        return Err(CoreReleaseError::identity());
                     }
                     if active != metadata.bearers().len() {
-                        return Err(CoreReleaseError::Mapping);
+                        return Err(CoreReleaseError::mapping());
                     }
                     for id in metadata.bearers() {
                         let rb = plan
                             .configuration()
                             .bearer(*id)
-                            .ok_or(CoreReleaseError::Mapping)?;
+                            .ok_or(CoreReleaseError::mapping())?;
                         let index = usize::from(*id);
                         if rb.domain != Some(domain) || index >= MAX_RBS || selected[index] {
-                            return Err(CoreReleaseError::Mapping);
+                            return Err(CoreReleaseError::mapping());
                         }
                         selected[index] = true;
                         bearers.push(
                             crate::dedicated_bearers::BearerId::new(*id)
-                                .map_err(|_| CoreReleaseError::Mapping)?,
+                                .map_err(|_| CoreReleaseError::mapping())?,
                         );
                     }
                     Outcome::AwaitingRadio
@@ -423,7 +458,7 @@ impl RabReleaseRequest {
         }
         let target = self.radio_target().ok_or(CoreReleaseError::NoRadioChange)?;
         if !self.authorized(gateway) {
-            return Err(CoreReleaseError::Identity);
+            return Err(CoreReleaseError::identity());
         }
         if request.pool.identity().ue != target.previous.ue
             || !Arc::ptr_eq(request.procedure.previous(), target.plan.configuration())
@@ -433,7 +468,7 @@ impl RabReleaseRequest {
                 .iter()
                 .any(|id| !request.procedure.released().contains(&id.get()))
         {
-            return Err(CoreReleaseError::Mapping);
+            return Err(CoreReleaseError::mapping());
         }
         Ok(())
     }
@@ -532,7 +567,7 @@ impl Rel99Admission {
                 || pending.assignment().release.is_empty()
                 || !gateway.rab_connection_current(request)
             {
-                return Err(CoreReleaseError::Identity);
+                return Err(CoreReleaseError::identity());
             }
             if !gateway.same_rab_owner(request) || !pending.confirm(gateway) {
                 return Err(CoreReleaseError::Authority(umts_core::Error::Session(
@@ -558,12 +593,12 @@ impl Rel99Admission {
                         .as_ref()
                         .is_some_and(|inventory| inventory.initial_pending())
                 {
-                    return Err(CoreReleaseError::Admission(AdmissionError::Phase));
+                    return Err(CoreReleaseError::Admission(AdmissionError::phase()));
                 }
                 let configuration = entry
                     .pool
                     .as_ref()
-                    .ok_or(CoreReleaseError::Mapping)?
+                    .ok_or(CoreReleaseError::mapping())?
                     .plan()
                     .configuration();
                 if configuration
@@ -577,13 +612,13 @@ impl Rel99Admission {
                             .any(|rab| rab.plan().domain == domain)
                     })
                 {
-                    return Err(CoreReleaseError::Mapping);
+                    return Err(CoreReleaseError::mapping());
                 }
             }
             let mut items = Vec::new();
             items
                 .try_reserve_exact(pending.assignment().release.len())
-                .map_err(|_| CoreReleaseError::Capacity)?;
+                .map_err(|_| CoreReleaseError::capacity())?;
             for release in &pending.assignment().release {
                 gateway
                     .authorize_rab(request, release.id.get(), RabOperation::Release)
@@ -620,26 +655,26 @@ impl Rel99Admission {
     ) -> Result<RabReleaseRequest, RejectedRabRelease> {
         let Some(entry) = self.entry(previous) else {
             return Err(RejectedRabRelease {
-                error: CoreReleaseError::Identity,
+                error: CoreReleaseError::identity(),
                 pending: Box::new(pending),
             });
         };
         if entry.lifecycle.phase() != AdmissionPhase::Active || !entry.lifecycle.is_idle() {
             return Err(RejectedRabRelease {
-                error: CoreReleaseError::Identity,
+                error: CoreReleaseError::identity(),
                 pending: Box::new(pending),
             });
         }
         let Some(plan) = entry.pool.as_ref().map(|pool| pool.plan().clone()) else {
             return Err(RejectedRabRelease {
-                error: CoreReleaseError::Identity,
+                error: CoreReleaseError::identity(),
                 pending: Box::new(pending),
             });
         };
         if let Some(inventory) = entry.inventory.as_ref() {
             if inventory.initial_pending() {
                 return Err(RejectedRabRelease {
-                    error: CoreReleaseError::Identity,
+                    error: CoreReleaseError::identity(),
                     pending: Box::new(pending),
                 });
             }
@@ -697,13 +732,13 @@ impl Rel99Admission {
         };
         let previous = target.previous;
         let check = authority.validate_target(&request, gateway).and_then(|()| {
-            let entry = self.entry(previous).ok_or(CoreReleaseError::Identity)?;
+            let entry = self.entry(previous).ok_or(CoreReleaseError::identity())?;
             if !entry
                 .pool
                 .as_ref()
                 .is_some_and(|pool| Arc::ptr_eq(pool.plan(), &target.plan))
             {
-                return Err(CoreReleaseError::Mapping);
+                return Err(CoreReleaseError::mapping());
             }
             Ok(())
         });
@@ -755,7 +790,7 @@ impl Rel99Admission {
         self.entry_mut(identity)
             .and_then(|entry| entry.lifecycle.release_mut())
             .and_then(|release| release.core.as_mut())
-            .ok_or(CoreReleaseError::Identity)?
+            .ok_or(CoreReleaseError::identity())?
             .record_ready(core, now, budget)
     }
 }

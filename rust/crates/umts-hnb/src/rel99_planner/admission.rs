@@ -71,8 +71,20 @@ pub enum OwnerBuildError {
         )]
         String,
     ),
-    Identity,
-    Phase,
+    Identity(
+        #[expect(
+            dead_code,
+            reason = "Retains typed failure context for Debug diagnostics."
+        )]
+        crate::failure_site::FailureSite,
+    ),
+    Phase(
+        #[expect(
+            dead_code,
+            reason = "Retains typed failure context for Debug diagnostics."
+        )]
+        crate::failure_site::FailureSite,
+    ),
     Signalling(
         #[expect(
             dead_code,
@@ -111,6 +123,18 @@ pub enum OwnerBuildError {
         )]
         DedicatedError,
     ),
+}
+
+impl OwnerBuildError {
+    #[track_caller]
+    pub(crate) fn identity() -> Self {
+        Self::Identity(crate::failure_site::FailureSite::here())
+    }
+
+    #[track_caller]
+    pub(crate) fn phase() -> Self {
+        Self::Phase(crate::failure_site::FailureSite::here())
+    }
 }
 
 #[must_use]
@@ -197,10 +221,10 @@ impl PreparedInitial {
         if !Arc::ptr_eq(self.setup.configuration(), plan.configuration())
             || !Arc::ptr_eq(self.profiles.plan(), plan)
         {
-            return Err(OwnerBuildError::Identity);
+            return Err(OwnerBuildError::identity());
         }
         if radio.dedicated_route(key).is_some() {
-            return Err(OwnerBuildError::Phase);
+            return Err(OwnerBuildError::phase());
         }
         radio
             .validate_retained_configuration(key, plan.configuration())
@@ -297,7 +321,7 @@ pub(crate) fn build_radio_owners(
         .map(|combination| {
             plan.uplink_gains(combination.tfci)
                 .map(|gains| (combination.tfci, gains))
-                .ok_or(OwnerBuildError::Identity)
+                .ok_or(OwnerBuildError::identity())
         })
         .collect::<Result<Vec<_>, _>>()?;
     let mut receiver = DedicatedChipReceiver::new(
@@ -329,7 +353,7 @@ pub(crate) fn build_radio_owners(
     }
     if let Some(power) = settings.power_control {
         if power.pilot.downlink_anchor != settings.timing.downlink.time {
-            return Err(OwnerBuildError::Identity);
+            return Err(OwnerBuildError::identity());
         }
         receiver
             .configure_power_control(power.pilot)

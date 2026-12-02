@@ -107,9 +107,9 @@ impl Rel99Admission {
         gateway: &Gateway<C>,
     ) -> Result<IuRadioRelease, CoreReleaseError> {
         if request.key() != previous.ue || !gateway.owns_iu_release(request) {
-            return Err(CoreReleaseError::Identity);
+            return Err(CoreReleaseError::identity());
         }
-        let entry = self.entry(previous).ok_or(CoreReleaseError::Identity)?;
+        let entry = self.entry(previous).ok_or(CoreReleaseError::identity())?;
         if entry.lifecycle.phase() != AdmissionPhase::Active
             || entry.failure.is_some()
             || !entry.lifecycle.is_idle()
@@ -118,36 +118,39 @@ impl Rel99Admission {
                 .as_ref()
                 .is_some_and(|history| history.iu.is_some())
         {
-            return Err(CoreReleaseError::Admission(AdmissionError::Phase));
+            return Err(CoreReleaseError::Admission(AdmissionError::phase()));
         }
         let plan = entry
             .pool
             .as_ref()
-            .ok_or(CoreReleaseError::Mapping)?
+            .ok_or(CoreReleaseError::mapping())?
             .plan()
             .clone();
-        let inventory = entry.inventory.as_ref().ok_or(CoreReleaseError::Mapping)?;
+        let inventory = entry
+            .inventory
+            .as_ref()
+            .ok_or(CoreReleaseError::mapping())?;
         let mut bearers = Vec::new();
         bearers
             .try_reserve_exact(plan.configuration().bearers().len())
-            .map_err(|_| CoreReleaseError::Capacity)?;
+            .map_err(|_| CoreReleaseError::capacity())?;
         for active in inventory.active() {
             if active.plan().domain != request.domain().into() {
                 continue;
             }
             if !request.same_connection(active.request()) {
-                return Err(CoreReleaseError::Identity);
+                return Err(CoreReleaseError::identity());
             }
             for &id in &active.plan().bearers {
                 let bearer = crate::dedicated_bearers::BearerId::new(id)
-                    .map_err(|_| CoreReleaseError::Mapping)?;
+                    .map_err(|_| CoreReleaseError::mapping())?;
                 if bearers.contains(&bearer)
                     || plan
                         .configuration()
                         .bearer(id)
                         .is_none_or(|rb| rb.domain != Some(request.domain().into()))
                 {
-                    return Err(CoreReleaseError::Mapping);
+                    return Err(CoreReleaseError::mapping());
                 }
                 bearers.push(bearer);
             }
@@ -156,7 +159,7 @@ impl Rel99Admission {
             rb.domain == Some(request.domain().into())
                 && !bearers.iter().any(|id| id.get() == rb.id)
         }) {
-            return Err(CoreReleaseError::Mapping);
+            return Err(CoreReleaseError::mapping());
         }
         Ok(IuRadioRelease {
             request,
@@ -210,7 +213,7 @@ impl Rel99Admission {
                 .any(|rb| !request.procedure.released().contains(&rb.get()))
         {
             return Err(RejectedScheduledRelease {
-                error: AdmissionError::Identity,
+                error: AdmissionError::identity(),
                 request,
             });
         }

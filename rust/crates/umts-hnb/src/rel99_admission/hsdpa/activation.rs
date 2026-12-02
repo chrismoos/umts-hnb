@@ -61,9 +61,7 @@ impl Rel99Admission {
             .map(|(category, _)| category.per_cell_category())
             .or_else(|| request.policy.selected_category(capability))
             .context("UE has not reported a supported HSDPA category")?;
-        let simultaneous = capability
-            .simultaneous_dch()
-            .context("UE has not reported simultaneous HSDPA/DCH reception limits")?;
+        let simultaneous = capability.simultaneous_dch_or_lowest();
         let limits = umts_rrc::capabilities::rel99::Rel99Limits::from_report(capability)
             .map_err(|error| anyhow!("HSDPA retained DCH capabilities: {error:?}"))?;
         simultaneous

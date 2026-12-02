@@ -114,7 +114,7 @@ impl Rel99Admission {
         voices: &mut VoiceTraffic,
     ) -> Result<ReceiveIdentity, AdditionMediaError> {
         if self.additional_assignment(previous).is_some() {
-            return Err(AdditionMediaError::Admission(AdmissionError::Phase));
+            return Err(AdditionMediaError::Admission(AdmissionError::phase()));
         }
         self.commit_addition_owner(
             previous,
@@ -146,7 +146,7 @@ impl Rel99Admission {
         services: AdditionCommitServices<'_, C, D>,
     ) -> Result<ReceiveIdentity, AdditionMediaError> {
         self.additional_assignment(previous)
-            .ok_or(AdditionMediaError::Admission(AdmissionError::Phase))?
+            .ok_or(AdditionMediaError::Admission(AdmissionError::phase()))?
             .selection()
             .authorize_items(services.gateway)
             .map_err(AdditionMediaError::Authority)?;

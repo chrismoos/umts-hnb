@@ -913,23 +913,8 @@ impl CommonSignalling {
         }
         // TS 25.331 8.2.2.10: the failure cause is what the UE could not apply. The new
         // configuration is deleted and the core is told through the failed RAB list.
-        if let Some(failure) = procedure.failure() {
-            log_bearer_failure(
-                "RADIO BEARER SETUP FAILURE",
-                procedure.key(),
-                &failure.failure_cause,
-            );
-        }
         context.protection.require_recovery(None);
         self.refresh_control_status(procedure.key());
         Ok(())
     }
-}
-
-pub(super) fn log_bearer_failure(
-    label: &str,
-    key: UeKey,
-    cause: &umts_rrc_schema::information_elements::FailureCauseWithProtErr,
-) {
-    tracing::info!("{label}: ue={key:?} cause={cause:?}");
 }

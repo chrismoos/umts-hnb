@@ -319,7 +319,7 @@ impl<C: Transport> ReleaseRabHost<'_, C> {
         if !delivery.matches(request.procedure.encoded()) {
             let ScheduledReleaseRequest { pool, change, .. } = *request;
             return Err(Box::new(RetainedReleaseBuild {
-                error: ReleaseAdmissionError::Admission(AdmissionError::Configuration),
+                error: ReleaseAdmissionError::Admission(AdmissionError::configuration()),
                 pool: Some(pool),
                 change,
             }));

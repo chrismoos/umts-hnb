@@ -179,7 +179,7 @@ fn wrong_canonical_plan_rejection_returns_both_original_admission_and_allocation
         .admission
         .begin_allocated(request, allocation, &env.radio, &env.receive)
         .unwrap_err();
-    assert_eq!(rejected.admission.error, AdmissionError::Configuration);
+    assert_eq!(rejected.admission.error, AdmissionError::configuration());
     assert_eq!(
         std::ptr::from_ref(rejected.admission.request.as_ref()),
         original_request

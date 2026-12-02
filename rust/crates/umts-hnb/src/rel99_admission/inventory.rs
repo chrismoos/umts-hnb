@@ -33,11 +33,28 @@ impl super::Rel99Admission {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InventoryError {
-    Identity,
-    Capacity,
+    Identity(crate::failure_site::FailureSite),
+    Capacity(crate::failure_site::FailureSite),
     Duplicate,
-    Phase,
+    Phase(crate::failure_site::FailureSite),
     Incomplete,
+}
+
+impl InventoryError {
+    #[track_caller]
+    pub(crate) fn identity() -> Self {
+        Self::Identity(crate::failure_site::FailureSite::here())
+    }
+
+    #[track_caller]
+    pub(crate) fn capacity() -> Self {
+        Self::Capacity(crate::failure_site::FailureSite::here())
+    }
+
+    #[track_caller]
+    pub(crate) fn phase() -> Self {
+        Self::Phase(crate::failure_site::FailureSite::here())
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -191,21 +208,21 @@ impl RabInventory {
         outcomes: &RabOutcomeIds,
     ) -> Result<(), InventoryError> {
         let (pending_request, pending_plans) = {
-            let pending = self.initial.as_ref().ok_or(InventoryError::Phase)?;
+            let pending = self.initial.as_ref().ok_or(InventoryError::phase())?;
             (pending.request, pending.plans.clone())
         };
         if pending_request != request {
-            return Err(InventoryError::Identity);
+            return Err(InventoryError::identity());
         }
         validate_outcomes(&pending_plans, outcomes)?;
         let generation = self
             .generation
             .checked_add(1)
-            .ok_or(InventoryError::Capacity)?;
+            .ok_or(InventoryError::capacity())?;
         let mut active = Vec::new();
         active
             .try_reserve(outcomes.successful().len())
-            .map_err(|_| InventoryError::Capacity)?;
+            .map_err(|_| InventoryError::capacity())?;
         for plan in pending_plans {
             if outcomes.successful().contains(&plan.rab) {
                 active.push(ActiveRab { request, plan });
@@ -245,7 +262,7 @@ impl RabInventory {
     ) -> Result<PreparedRabInventory, InventoryError> {
         let rebind = match self.validate_addition_request(request) {
             Ok(()) => false,
-            Err(error) if error == InventoryError::Identity && current == Some(true) => {
+            Err(error) if error == InventoryError::identity() && current == Some(true) => {
                 if !self.can_rebind(request) {
                     return Err(error);
                 }
@@ -255,7 +272,7 @@ impl RabInventory {
         };
         validate_plans(request.domain(), plans)?;
         if plans.len() > MAX_ACTIVE_RABS.saturating_sub(self.active.len()) {
-            return Err(InventoryError::Capacity);
+            return Err(InventoryError::capacity());
         }
         let highest_serial = self
             .active
@@ -264,7 +281,7 @@ impl RabInventory {
             .map(|active| active.request.serial())
             .max();
         if highest_serial.is_some_and(|serial| request.serial() <= serial) {
-            return Err(InventoryError::Identity);
+            return Err(InventoryError::identity());
         }
         if plans.iter().any(|plan| {
             self.active.iter().any(|active| {
@@ -309,7 +326,7 @@ impl RabInventory {
         current: bool,
     ) -> Result<(), (InventoryError, PreparedRabInventory)> {
         if prepared.rebind && !current {
-            return Err((InventoryError::Identity, prepared));
+            return Err((InventoryError::identity(), prepared));
         }
         if prepared.base_generation != self.generation
             || prepared.plans.len() > MAX_ACTIVE_RABS.saturating_sub(self.active.len())
@@ -320,7 +337,7 @@ impl RabInventory {
                 })
             })
         {
-            return Err((InventoryError::Phase, prepared));
+            return Err((InventoryError::phase(), prepared));
         }
         if let Err(error) = self.validate_addition_request(prepared.request)
             && !(prepared.rebind && self.can_rebind(prepared.request))
@@ -332,7 +349,9 @@ impl RabInventory {
         }
         let generation = match self.generation.checked_add(1) {
             Some(generation) => generation,
-            None => return Err((InventoryError::Capacity, prepared)),
+            None => {
+                return Err((InventoryError::capacity(), prepared));
+            }
         };
         let PreparedRabInventory { request, plans, .. } = prepared;
         self.active.extend(
@@ -361,10 +380,10 @@ impl RabInventory {
         let mut targets = Vec::new();
         targets
             .try_reserve(self.active.len())
-            .map_err(|_| InventoryError::Capacity)?;
+            .map_err(|_| InventoryError::capacity())?;
         for active in &self.active {
             if active.plan.bearers.is_empty() {
-                return Err(InventoryError::Identity);
+                return Err(InventoryError::identity());
             }
             let overlap = active
                 .plan
@@ -373,7 +392,7 @@ impl RabInventory {
                 .filter(|rb| released_rb_ids.contains(rb))
                 .count();
             if overlap != 0 && overlap != active.plan.bearers.len() {
-                return Err(InventoryError::Identity);
+                return Err(InventoryError::identity());
             }
             if overlap == active.plan.bearers.len() {
                 targets.push(RemovalTarget {
@@ -392,12 +411,12 @@ impl RabInventory {
                 matches != 1
             })
         {
-            return Err(InventoryError::Identity);
+            return Err(InventoryError::identity());
         }
         let next_generation = self
             .generation
             .checked_add(1)
-            .ok_or(InventoryError::Capacity)?;
+            .ok_or(InventoryError::capacity())?;
         Ok(PreparedRabRemoval {
             inventory: self,
             next_generation,
@@ -407,11 +426,11 @@ impl RabInventory {
 
     fn validate_addition_request(&self, request: RabRequest) -> Result<(), InventoryError> {
         if self.initial.is_some() {
-            return Err(InventoryError::Phase);
+            return Err(InventoryError::phase());
         }
         if let Some(anchor) = self.connection_anchor(request.domain()) {
             if !same_session(anchor, request) || request.serial() <= anchor.serial() {
-                return Err(InventoryError::Identity);
+                return Err(InventoryError::identity());
             }
             return Ok(());
         }
@@ -423,7 +442,7 @@ impl RabInventory {
         {
             Ok(())
         } else {
-            Err(InventoryError::Phase)
+            Err(InventoryError::phase())
         }
     }
 
@@ -469,12 +488,12 @@ fn domain_index(domain: Domain) -> usize {
 
 fn validate_plans(domain: Domain, plans: &[RabPlan]) -> Result<(), InventoryError> {
     if plans.is_empty() || plans.len() > MAX_ACTIVE_RABS {
-        return Err(InventoryError::Capacity);
+        return Err(InventoryError::capacity());
     }
     let domain = domain.into();
     for (index, plan) in plans.iter().enumerate() {
         if plan.domain != domain {
-            return Err(InventoryError::Identity);
+            return Err(InventoryError::identity());
         }
         if plans[..index]
             .iter()
@@ -547,7 +566,7 @@ mod tests {
     fn plan_ids_are_bounded_and_domain_checked() {
         assert_eq!(
             validate_plans(Domain::Ps, &[]),
-            Err(InventoryError::Capacity)
+            Err(InventoryError::capacity())
         );
     }
 
@@ -686,7 +705,7 @@ mod tests {
         inventory.record_initial_outcomes(cs, &outcomes).unwrap();
         assert!(matches!(
             inventory.prepare_addition(foreign_ps, &[plan(CnDomain::Ps, 7)]),
-            Err(InventoryError::Phase)
+            Err(InventoryError::Phase(_))
         ));
         assert_eq!(inventory.active().len(), 1);
         let candidate = inventory
@@ -836,7 +855,7 @@ mod tests {
 
         assert!(matches!(
             inventory.prepare_addition(cs, &[plan(CnDomain::Cs, 6)]),
-            Err(InventoryError::Identity)
+            Err(InventoryError::Identity(_))
         ));
         assert!(matches!(
             inventory.prepare_addition_with_current_connection(
@@ -844,7 +863,7 @@ mod tests {
                 &[plan(CnDomain::Cs, 6)],
                 |_| true,
             ),
-            Err(InventoryError::Identity)
+            Err(InventoryError::Identity(_))
         ));
 
         close(&mut core, &mut radio, &peer, context, 8);
@@ -855,7 +874,7 @@ mod tests {
         assert!(core.gateway().rab_connection_current(fresh_cs));
         assert!(matches!(
             inventory.prepare_addition(fresh_cs, &[plan(CnDomain::Cs, 6)]),
-            Err(InventoryError::Identity)
+            Err(InventoryError::Identity(_))
         ));
 
         let candidate = inventory

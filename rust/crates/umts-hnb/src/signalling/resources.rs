@@ -43,8 +43,15 @@ impl Resources {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AdmissionError {
     WrongEpoch,
-    Capacity,
+    Capacity(crate::failure_site::FailureSite),
     InvalidLease,
+}
+
+impl AdmissionError {
+    #[track_caller]
+    pub(crate) fn capacity() -> Self {
+        Self::Capacity(crate::failure_site::FailureSite::here())
+    }
 }
 
 #[must_use]
@@ -101,13 +108,13 @@ impl ResourceLedger {
             .used
             .add(resources)
             .filter(|used| used.fits(self.capacity))
-            .ok_or(AdmissionError::Capacity)?;
-        let id = self.next_id.ok_or(AdmissionError::Capacity)?;
+            .ok_or(AdmissionError::capacity())?;
+        let id = self.next_id.ok_or(AdmissionError::capacity())?;
         let slot = self
             .allocations
             .iter_mut()
             .find(|allocation| allocation.is_none())
-            .ok_or(AdmissionError::Capacity)?;
+            .ok_or(AdmissionError::capacity())?;
         *slot = Some(Allocation {
             owner,
             id,
@@ -191,7 +198,7 @@ mod tests {
         assert_eq!(ledger.used(), cap);
         assert!(matches!(
             ledger.reserve(owner(2), demand),
-            Err(AdmissionError::Capacity)
+            Err(AdmissionError::Capacity(_))
         ));
         assert_eq!(ledger.used(), cap);
         ledger.release(&first).unwrap();
@@ -217,7 +224,7 @@ mod tests {
                     ..Resources::default()
                 }
             ),
-            Err(AdmissionError::Capacity)
+            Err(AdmissionError::Capacity(_))
         ));
         let wrong = UeKey {
             epoch: RadioEpoch::new(NonZeroU64::new(2).unwrap()),

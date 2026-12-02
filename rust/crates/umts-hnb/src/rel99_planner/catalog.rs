@@ -43,7 +43,13 @@ pub struct Selection<'a> {
 }
 #[derive(Debug)]
 pub enum SelectionError {
-    Capacity,
+    Capacity(
+        #[expect(
+            dead_code,
+            reason = "Retains typed failure context for Debug diagnostics."
+        )]
+        crate::failure_site::FailureSite,
+    ),
     Request(
         #[expect(
             dead_code,
@@ -66,6 +72,13 @@ pub enum SelectionError {
         )]
         rab: u8,
     },
+}
+
+impl SelectionError {
+    #[track_caller]
+    pub(crate) fn capacity() -> Self {
+        Self::Capacity(crate::failure_site::FailureSite::here())
+    }
 }
 impl<'a> Selection<'a> {
     pub fn rabs(&self) -> &[Rab<'a>] {
@@ -137,13 +150,48 @@ impl ConfiguredServices {
         Ok(Self { circuit, packet })
     }
 
+    pub fn log_summary(&self) {
+        for (order, Named { name, profile }) in self.circuit.iter().enumerate() {
+            tracing::info!(
+                "Bearer service {order} circuit {name}: tti={:?} up_versions={:#06x} subflows={} formats={} {}",
+                profile.interval,
+                profile.versions,
+                profile.subflows.len(),
+                profile.supported_formats.len(),
+                ContractSummary(&profile.contract),
+            );
+        }
+        for (order, Named { name, profile }) in self.packet.iter().enumerate() {
+            let high_speed = profile.high_speed.as_deref().map_or_else(
+                || "none".to_owned(),
+                |high_speed| {
+                    format!(
+                        "dl_rlc_bits={} dl_blocks={}",
+                        high_speed.downlink.rlc_bits, high_speed.downlink.maximum_blocks
+                    )
+                },
+            );
+            tracing::info!(
+                "Bearer service {order} packet {name}: rlc={} ul=[{}] dl=[{}] hsdpa=[{high_speed}] {}",
+                match profile.rlc {
+                    umts_rrc::dedicated::Rel99Rlc::Acknowledged { .. } => "AM",
+                    umts_rrc::dedicated::Rel99Rlc::Unacknowledged => "UM",
+                    umts_rrc::dedicated::Rel99Rlc::Transparent { .. } => "TM",
+                },
+                ChannelSummary(&profile.uplink),
+                ChannelSummary(&profile.downlink),
+                ContractSummary(&profile.contract),
+            );
+        }
+    }
+
     /// Profile order is explicit operator policy. A later radio-admission failure never silently reduces QoS.
     pub fn select<'a>(
         &'a self,
         requests: &[(CnDomain, &'a SetupOrModify)],
     ) -> Result<Selection<'a>, SelectionError> {
         if requests.is_empty() || requests.len() > MAX_RABS {
-            return Err(SelectionError::Capacity);
+            return Err(SelectionError::capacity());
         }
         let mut rabs = Vec::with_capacity(requests.len());
         let mut names = Vec::with_capacity(requests.len());
@@ -307,3 +355,38 @@ fn circuit(input: &R99CircuitService) -> Result<CircuitProfile> {
 
 #[cfg(test)]
 mod tests;
+
+struct ChannelSummary<'a>(&'a super::PacketChannel);
+
+impl std::fmt::Display for ChannelSummary<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "tti={:?} rlc_bits={} payload_bits={} blocks={} coding={}",
+            self.0.interval,
+            self.0.rlc_bits,
+            self.0.payload_budget_bits,
+            self.0.maximum_blocks,
+            configured::CodingSummary(self.0.coding),
+        )
+    }
+}
+
+struct ContractSummary<'a>(&'a Contract);
+
+impl std::fmt::Display for ContractSummary<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "class={:?} order={:?}",
+            self.0.traffic_class, self.0.delivery_order
+        )?;
+        if let Some(delay) = self.0.maximum_transfer_delay_ms {
+            write!(f, " max_delay_ms={delay}")?;
+        }
+        for (index, flow) in self.0.subflows.iter().enumerate() {
+            write!(f, " sf{index}_delivery={:?}", flow.delivery)?;
+        }
+        Ok(())
+    }
+}

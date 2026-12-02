@@ -110,12 +110,12 @@ pub struct PreparationDeadline {
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AdmissionError {
-    Configuration,
-    Identity,
-    Phase,
+    Configuration(crate::failure_site::FailureSite),
+    Identity(crate::failure_site::FailureSite),
+    Phase(crate::failure_site::FailureSite),
     Time,
     PreparationDeadline(Box<PreparationDeadline>),
-    Capacity,
+    Capacity(crate::failure_site::FailureSite),
     Closed,
     Parked,
     Protocol,
@@ -126,6 +126,28 @@ pub enum AdmissionError {
     Signalling(SignallingError),
     Procedure(DedicatedError),
     Resources(crate::radio_resources::Error),
+}
+
+impl AdmissionError {
+    #[track_caller]
+    pub(crate) fn identity() -> Self {
+        Self::Identity(crate::failure_site::FailureSite::here())
+    }
+
+    #[track_caller]
+    pub(crate) fn capacity() -> Self {
+        Self::Capacity(crate::failure_site::FailureSite::here())
+    }
+
+    #[track_caller]
+    pub(crate) fn phase() -> Self {
+        Self::Phase(crate::failure_site::FailureSite::here())
+    }
+
+    #[track_caller]
+    pub(crate) fn configuration() -> Self {
+        Self::Configuration(crate::failure_site::FailureSite::here())
+    }
 }
 pub struct InitialAdmission {
     pub receive: Box<PreparedDedicated>,
@@ -335,12 +357,12 @@ impl Rel99Admission {
             return Err((AdmissionError::Closed, Box::new(port)));
         }
         if port.outstanding() != 0 {
-            return Err((AdmissionError::Phase, Box::new(port)));
+            return Err((AdmissionError::phase(), Box::new(port)));
         }
         if limits.maximum_lead_frames.get() > MAX_PREFILL_FRAMES
             || limits.prefill_frames > limits.maximum_lead_frames
         {
-            return Err((AdmissionError::Configuration, Box::new(port)));
+            return Err((AdmissionError::configuration(), Box::new(port)));
         }
         Ok(Self {
             hsupa_commands: None,
@@ -442,11 +464,11 @@ impl Rel99Admission {
     ) -> Result<ActiveRadio<'_>, AdmissionError> {
         if self
             .entry(identity)
-            .ok_or(AdmissionError::Identity)?
+            .ok_or(AdmissionError::identity())?
             .pending
             .is_some()
         {
-            return Err(AdmissionError::Phase);
+            return Err(AdmissionError::phase());
         }
         self.committed_radio(identity)
     }
@@ -455,7 +477,7 @@ impl Rel99Admission {
         &self,
         identity: ReceiveIdentity,
     ) -> Result<ActiveRadio<'_>, AdmissionError> {
-        let entry = self.entry(identity).ok_or(AdmissionError::Identity)?;
+        let entry = self.entry(identity).ok_or(AdmissionError::identity())?;
         // Frame/health replies do not change the committed configuration or its ownership.
         let transition_pending = entry.pending.as_ref().is_some_and(|pending| {
             !matches!(pending.kind, CommandKind::Frame | CommandKind::Observe)
@@ -466,12 +488,12 @@ impl Rel99Admission {
             || entry.failure.is_some()
             || transition_pending
         {
-            return Err(AdmissionError::Phase);
+            return Err(AdmissionError::phase());
         }
-        let pool = entry.pool.as_ref().ok_or(AdmissionError::Phase)?;
-        let lease = entry.resources.as_ref().ok_or(AdmissionError::Identity)?;
+        let pool = entry.pool.as_ref().ok_or(AdmissionError::phase())?;
+        let lease = entry.resources.as_ref().ok_or(AdmissionError::identity())?;
         if lease.receive_identity() != identity || pool.identity() != identity {
-            return Err(AdmissionError::Identity);
+            return Err(AdmissionError::identity());
         }
         Ok(ActiveRadio {
             identity,
@@ -491,7 +513,7 @@ impl Rel99Admission {
             Ok(active) => active,
             Err(_) => {
                 return Err(Box::new(crate::rel99_planner::RejectedReleaseOwners {
-                    error: crate::rel99_planner::OwnerBuildError::Phase,
+                    error: crate::rel99_planner::OwnerBuildError::phase(),
                     prepared: Box::new(prepared),
                 }));
             }
@@ -509,7 +531,7 @@ impl Rel99Admission {
     {
         let active = self
             .active_radio(previous)
-            .map_err(|_| crate::rel99_planner::OwnerBuildError::Phase)?;
+            .map_err(|_| crate::rel99_planner::OwnerBuildError::phase())?;
         prepared.build_owners(&active, radio, &self.port, settings)
     }
     #[cfg(test)]
@@ -549,7 +571,7 @@ impl Rel99Admission {
         {
             return Err(RejectedAllocatedAdmission {
                 admission: RejectedAdmission {
-                    error: AdmissionError::Configuration,
+                    error: AdmissionError::configuration(),
                     request,
                 },
                 allocation,
@@ -582,7 +604,7 @@ impl Rel99Admission {
                 || self.entries.len() != receive.capacity()
                 || identity.ue.slot as usize >= self.entries.len()
             {
-                return Err(AdmissionError::Identity);
+                return Err(AdmissionError::identity());
             }
             if self.entries[identity.ue.slot as usize].is_some()
                 || receive.phase(identity).is_some()
@@ -593,7 +615,7 @@ impl Rel99Admission {
                 || request.transmit.queued_frames() != 0
                 || radio.dedicated_route(identity.ue).is_some()
             {
-                return Err(AdmissionError::Phase);
+                return Err(AdmissionError::phase());
             }
             if identity != request.transmit.identity()
                 || identity != request.receive.bearers.identity()
@@ -602,7 +624,7 @@ impl Rel99Admission {
                 || !radio.owns_frame_pool(&request.pool)
                 || !request.pool.bound_to(&self.port)
             {
-                return Err(AdmissionError::Identity);
+                return Err(AdmissionError::identity());
             }
             let plan = request.pool.plan();
             if request.receive.bearers.user_bearers_ready()
@@ -613,7 +635,7 @@ impl Rel99Admission {
                     .map_err(|error| AdmissionError::Receive(DedicatedControlError::Bearer(error)))?
                     .is_none()
             {
-                return Err(AdmissionError::Configuration);
+                return Err(AdmissionError::configuration());
             }
             let tx = request.transmit.frame_anchor();
             let rx = request.receive.bearers.frame_anchor();
@@ -635,7 +657,7 @@ impl Rel99Admission {
                 )
                 || tx.cfn != rx.cfn
             {
-                return Err(AdmissionError::Configuration);
+                return Err(AdmissionError::configuration());
             }
             let longest = plan
                 .downlink_configured()
@@ -648,9 +670,9 @@ impl Rel99Admission {
                         .frames()
                 })
                 .max()
-                .ok_or(AdmissionError::Configuration)?;
+                .ok_or(AdmissionError::configuration())?;
             if self.limits.prefill_frames.get() < longest {
-                return Err(AdmissionError::Configuration);
+                return Err(AdmissionError::configuration());
             }
             plan.downlink_configured()
                 .combinations()
@@ -669,7 +691,7 @@ impl Rel99Admission {
                         })
                 })
                 .map(|combination| combination.tfci)
-                .ok_or(AdmissionError::Configuration)
+                .ok_or(AdmissionError::configuration())
         })();
         let idle = match check {
             Ok(idle) => idle,
@@ -719,12 +741,12 @@ impl Rel99Admission {
     }
     #[cfg(test)]
     pub fn cancel(&mut self, identity: ReceiveIdentity) -> Result<(), AdmissionError> {
-        let entry = self.entry_mut(identity).ok_or(AdmissionError::Identity)?;
+        let entry = self.entry_mut(identity).ok_or(AdmissionError::identity())?;
         if entry.lifecycle.phase() == AdmissionPhase::Retired
             || entry.lifecycle.release().is_some()
             || entry.lifecycle.addition().is_some()
         {
-            return Err(AdmissionError::Phase);
+            return Err(AdmissionError::phase());
         }
         fail(entry, AdmissionError::Cancelled);
         Ok(())
@@ -757,9 +779,9 @@ impl Rel99Admission {
     }
     pub fn park(&mut self, identity: ReceiveIdentity) -> Result<(), AdmissionError> {
         if self.parkable(identity).is_none() {
-            return Err(AdmissionError::Phase);
+            return Err(AdmissionError::phase());
         }
-        let entry = self.entry_mut(identity).ok_or(AdmissionError::Identity)?;
+        let entry = self.entry_mut(identity).ok_or(AdmissionError::identity())?;
         fail(entry, AdmissionError::Parked);
         Ok(())
     }
@@ -771,10 +793,10 @@ impl Rel99Admission {
             .entry(identity)
             .is_some_and(|entry| entry.lifecycle.addition().is_some())
         {
-            return Err(AdmissionError::Phase);
+            return Err(AdmissionError::phase());
         }
         if self.phase(identity) != Some(AdmissionPhase::Retired) {
-            return Err(AdmissionError::Phase);
+            return Err(AdmissionError::phase());
         }
         let mut entry = self.entries[identity.ue.slot as usize]
             .take()

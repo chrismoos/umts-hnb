@@ -198,7 +198,7 @@ fn active_real_cs_lease_prepares_and_cancels_packet_addition_without_replacing_o
     };
     assert!(matches!(
         env.admission.active_radio(wrong),
-        Err(AdmissionError::Identity)
+        Err(AdmissionError::Identity(_))
     ));
     let duplicated_plan = Arc::new(
         crate::rel99_plan::CompiledRel99::new(
@@ -235,7 +235,7 @@ fn active_real_cs_lease_prepares_and_cancels_packet_addition_without_replacing_o
     };
     assert!(matches!(
         rejected.error,
-        crate::rel99_planner::Error::Identity
+        crate::rel99_planner::Error::Identity(_)
     ));
     assert!(rejected.change.is_none());
     assert_eq!(

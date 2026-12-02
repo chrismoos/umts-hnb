@@ -235,7 +235,7 @@ fn original_cs_owners_require_prepared_transport_radio_complete_and_real_peer_ac
             &mut env.receive,
             ControlTime(7)
         ),
-        Err(InitialCircuitError::Phase)
+        Err(InitialCircuitError::Phase(_))
     ));
     let now = Instant::now();
     negotiate(&mut env, &mut traffic, &mut peer, now);
@@ -248,7 +248,7 @@ fn original_cs_owners_require_prepared_transport_radio_complete_and_real_peer_ac
             &mut env.receive,
             ControlTime(7)
         ),
-        Err(InitialCircuitError::Phase)
+        Err(InitialCircuitError::Phase(_))
     ));
     complete_radio(&mut env);
     let clock = time(&env, now);

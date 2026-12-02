@@ -275,29 +275,29 @@ impl Rel99Admission {
     ) -> Result<bool, AdditionalMediaError> {
         let entry = self
             .entry_mut(identity)
-            .ok_or(AdditionalMediaError::Admission(AdmissionError::Identity))?;
+            .ok_or(AdditionalMediaError::Admission(AdmissionError::identity()))?;
         if entry.lifecycle.phase() != AdmissionPhase::Active {
-            return Err(AdditionalMediaError::Admission(AdmissionError::Phase));
+            return Err(AdditionalMediaError::Admission(AdmissionError::phase()));
         }
         let addition = entry
             .lifecycle
             .addition_mut()
-            .ok_or(AdditionalMediaError::Admission(AdmissionError::Phase))?;
+            .ok_or(AdditionalMediaError::Admission(AdmissionError::phase()))?;
         if addition.phase != AdditionPhase::Committed {
-            return Err(AdditionalMediaError::Admission(AdmissionError::Phase));
+            return Err(AdditionalMediaError::Admission(AdmissionError::phase()));
         }
         let accepted = addition
             .accepted
             .as_ref()
-            .ok_or(AdditionalMediaError::Admission(AdmissionError::Phase))?;
+            .ok_or(AdditionalMediaError::Admission(AdmissionError::phase()))?;
         let assignment = addition
             .assignment
             .as_mut()
-            .ok_or(AdditionalMediaError::Admission(AdmissionError::Phase))?;
+            .ok_or(AdditionalMediaError::Admission(AdmissionError::phase()))?;
         let plan = entry
             .pool
             .as_ref()
-            .ok_or(AdditionalMediaError::Admission(AdmissionError::Phase))?
+            .ok_or(AdditionalMediaError::Admission(AdmissionError::phase()))?
             .plan();
         let earliest = entry
             .frame
@@ -314,7 +314,7 @@ impl Rel99Admission {
                 entry
                     .inventory
                     .as_mut()
-                    .ok_or(AdditionalMediaError::Admission(AdmissionError::Phase))?,
+                    .ok_or(AdditionalMediaError::Admission(AdmissionError::phase()))?,
                 services.core.gateway(),
             );
         }
@@ -391,7 +391,7 @@ impl Rel99Admission {
             entry
                 .inventory
                 .as_mut()
-                .ok_or(AdditionalMediaError::Admission(AdmissionError::Phase))?,
+                .ok_or(AdditionalMediaError::Admission(AdmissionError::phase()))?,
             services.core.gateway(),
         )
     }
@@ -403,16 +403,16 @@ impl Rel99Admission {
     ) -> Result<usize, InitialCircuitError> {
         let entry = self
             .entry_mut(identity)
-            .ok_or(InitialCircuitError::Identity)?;
+            .ok_or(InitialCircuitError::identity())?;
         if entry.lifecycle.phase() != AdmissionPhase::Active {
-            return Err(InitialCircuitError::Phase);
+            return Err(InitialCircuitError::phase());
         }
         let earliest = entry
             .frame
             .as_ref()
             .map(|frame| frame.start.index.checked_add(CHIPS_PER_FRAME))
             .unwrap_or(Some(entry.next_frame.index))
-            .ok_or(InitialCircuitError::Configuration)?;
+            .ok_or(InitialCircuitError::configuration())?;
         let mut serviced = 0;
         let length = entry.additional_assignments.len();
         for _ in 0..services.budget.get().min(length) {

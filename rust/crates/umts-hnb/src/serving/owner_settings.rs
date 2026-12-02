@@ -264,7 +264,7 @@ impl OwnerPlan {
         if settings.timing.downlink.time != delivery.activation.time()
             || settings.timing.downlink.cfn != delivery.activation.cfn()
         {
-            return Err(OwnerBuildError::Identity);
+            return Err(OwnerBuildError::identity());
         }
         settings.publication_deadline = delivery.publication_deadline;
         if let Some(power) = settings.power_control.as_mut() {
@@ -289,7 +289,7 @@ impl OwnerPlan {
         if settings.timing.downlink.time != delivery.activation.time()
             || settings.timing.downlink.cfn != delivery.activation.cfn()
         {
-            return Err(OwnerBuildError::Identity);
+            return Err(OwnerBuildError::identity());
         }
         settings.publication_deadline = delivery.publication_deadline;
         if let Some(power) = settings.power_control.as_mut() {

@@ -53,7 +53,7 @@ pub(super) fn rows(
     let required = lengths
         .iter()
         .try_fold(signatures.len(), |count, length| count.checked_mul(*length))
-        .ok_or(Error::Capacity)?;
+        .ok_or_else(|| Error::capacity("replacement TFCS product overflow"))?;
     if required > selected.limit {
         return Err(Error::CombinationBudget {
             direction: selected.direction,
@@ -77,8 +77,8 @@ pub(super) fn rows(
                 })
                 .collect();
             let mut row = base.clone();
-            let least =
-                select(&selected, &row, &candidates, None, false)?.ok_or(Error::Capacity)?;
+            let least = select(&selected, &row, &candidates, None, false)?
+                .ok_or_else(|| Error::capacity("no TFCS row matches a circuit format signature"))?;
             row[0] = least;
             selected.require(row.clone())?;
             for column in &flexible_columns {
@@ -146,7 +146,9 @@ fn select(
             let format = view.channels[column]
                 .formats()
                 .nth(view.choices[*choice].formats[column])
-                .ok_or(Error::Identity)?;
+                .ok_or_else(|| {
+                    crate::rel99_planner::trace_identity("replacement-choice-missing")
+                })?;
             let bits = usize::from(format.rlc_bits) * usize::from(format.blocks);
             if bits == 0 {
                 continue;

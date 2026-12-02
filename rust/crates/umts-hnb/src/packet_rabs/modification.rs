@@ -40,7 +40,7 @@ impl<T: BoundDatagrams> PacketRabs<T> {
             && item.first.user_plane.is_none()
             && item.first.handover.is_none()
         {
-            return Err(ModificationError::Packet(Error::Unsupported));
+            return Err(ModificationError::Packet(Error::unsupported()));
         }
         let key = RouteKey {
             connection: ConnectionKey {
@@ -55,7 +55,7 @@ impl<T: BoundDatagrams> PacketRabs<T> {
             .filter(|active| {
                 active.ticket.request.same_connection(request) && Arc::ptr_eq(&active.plan, plan)
             })
-            .ok_or(ModificationError::Packet(Error::Mapping))?;
+            .ok_or(ModificationError::Packet(Error::mapping()))?;
         let bearer = self
             .bearers
             .retained_bearer(active.ticket.route, identity, plan)

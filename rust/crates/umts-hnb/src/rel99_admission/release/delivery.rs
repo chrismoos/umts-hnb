@@ -68,7 +68,7 @@ impl Rel99Admission {
         )
         .map_err(AdmissionError::Procedure)?
         .with_retained_hsdpa(retained_hsdpa);
-        let entry = self.entry(previous).ok_or(AdmissionError::Identity)?;
+        let entry = self.entry(previous).ok_or(AdmissionError::identity())?;
         let period = joint_period(&prepared.previous, prepared.plan())?;
         let (clock, floor) = self.delivery_clock(previous, receive, launch.maximum_combinations)?;
         let preparation_frames = self
@@ -105,7 +105,7 @@ impl Rel99Admission {
                 .control_am_forecast(previous, encoded.bit_length)
                 .map_err(AdmissionError::Signalling)?;
             if forecast.pdu_bytes != floor.pdu_bytes {
-                return Err(AdmissionError::Configuration);
+                return Err(AdmissionError::configuration());
             }
             let end = delivery_end(
                 clock,
@@ -131,7 +131,7 @@ impl Rel99Admission {
                     for channel in configuration.downlink().transports() {
                         let multiplexed = configuration
                             .multiplexed(umts_rrc::dedicated::DchDirection::Downlink, channel.id)
-                            .map_err(|_| AdmissionError::Configuration)?;
+                            .map_err(|_| AdmissionError::configuration())?;
                         tracing::debug!(
                             "Release downlink transport: previous={previous:?} side={side} id={} interval={:?} coding={:?} crc={:?} attribute={} multiplexed={} groups={:?}",
                             channel.id,
@@ -143,7 +143,7 @@ impl Rel99Admission {
                             channel.groups
                         );
                         let id = umts_dsp::dedicated_transport::TransportId::new(channel.id)
-                            .map_err(|_| AdmissionError::Configuration)?;
+                            .map_err(|_| AdmissionError::configuration())?;
                         for (index, format) in channel.formats().enumerate() {
                             let matched = match plan.downlink() {
                                 crate::rel99_plan::DownlinkPlans::Fixed(plan) => {
@@ -209,7 +209,7 @@ pub(super) fn validate_release_publication(
         .control_am_forecast(identity, procedure.encoded().bit_length)
         .map_err(AdmissionError::Signalling)?;
     if forecast.pdu_bytes != delivery.floor.pdu_bytes || forecast.wire_bits != delivery.wire_bits {
-        return Err(AdmissionError::Configuration);
+        return Err(AdmissionError::configuration());
     }
     let next = first_unprepared(next_frame, frame)?;
     let first = ChipInstant {

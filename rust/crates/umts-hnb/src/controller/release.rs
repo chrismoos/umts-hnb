@@ -198,7 +198,7 @@ impl<T: Transport> CommonController<T> {
         match self.admission.as_ref() {
             Some(admission) => admission.prepare_unmapped_release(pending, self.core.gateway()),
             None => Err(crate::rel99_admission::RejectedRabRelease {
-                error: crate::rel99_admission::CoreReleaseError::Identity,
+                error: crate::rel99_admission::CoreReleaseError::identity(),
                 pending: Box::new(pending),
             }),
         }
@@ -232,7 +232,7 @@ impl<T: Transport> CommonController<T> {
         let reject = |pending| {
             Box::new(crate::rel99_admission::RejectedReleaseAssignment {
                 error: crate::rel99_admission::ReleaseAdmissionError::Core(
-                    crate::rel99_admission::CoreReleaseError::Identity,
+                    crate::rel99_admission::CoreReleaseError::identity(),
                 ),
                 pending,
                 pool: None,
@@ -305,7 +305,7 @@ impl<T: Transport> CommonController<T> {
                     None => {
                         return Err(ReleaseServiceError::Admission {
                             identity,
-                            error: crate::rel99_admission::AdmissionError::Phase,
+                            error: crate::rel99_admission::AdmissionError::phase(),
                         });
                     }
                 }

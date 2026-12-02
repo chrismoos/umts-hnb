@@ -410,9 +410,11 @@ impl JoinedRecovery {
 }
 pub(super) fn retryable(error: &AdmissionError) -> bool {
     match error {
-        AdmissionError::Capacity | AdmissionError::Receive(DedicatedControlError::Capacity) => true,
+        AdmissionError::Capacity(_) | AdmissionError::Receive(DedicatedControlError::Capacity) => {
+            true
+        }
         AdmissionError::Signalling(error) => crate::signalling::scheduling::backpressure(error),
-        AdmissionError::Resources(crate::radio_resources::Error::Capacity) => true,
+        AdmissionError::Resources(crate::radio_resources::Error::Capacity(_)) => true,
         _ => false,
     }
 }
@@ -425,7 +427,7 @@ fn drained(session: &DedicatedTransmitSession, now: ChipInstant) -> Result<bool,
                 return Err(AdmissionError::Transmit(TransmitError::SubmissionLost));
             }
             if receipt.air_end().epoch != now.epoch {
-                return Err(AdmissionError::Identity);
+                return Err(AdmissionError::identity());
             }
             Ok(receipt.resolved() && now.index >= receipt.air_end().index)
         }
@@ -624,7 +626,7 @@ pub(super) fn step(
             if let Receiver::Local(owner) = &recovery.receiver
                 && owner.session().identity() != recovery.identity
             {
-                return Err(AdmissionError::Identity);
+                return Err(AdmissionError::identity());
             }
             if !recovery.output_retired {
                 if let Receiver::Returned(result) = &recovery.receiver {
@@ -750,7 +752,7 @@ impl Rel99Admission {
                     .as_ref()
                     .is_some_and(|entry| entry.identity == identity)
             })
-            .ok_or(AdmissionError::Identity)?;
+            .ok_or(AdmissionError::identity())?;
         if self.entries[slot].as_ref().is_some_and(|entry| {
             entry.quarantine_error.is_some()
                 || entry
@@ -778,7 +780,7 @@ impl Rel99Admission {
         let recovery = entry
             .lifecycle
             .recovery_mut()
-            .ok_or(AdmissionError::Phase)?;
+            .ok_or(AdmissionError::phase())?;
         if !matches!(recovery.mode, Mode::Unpublished)
             || !matches!(
                 recovery.phase,
@@ -786,7 +788,7 @@ impl Rel99Admission {
             )
             || entry.pending.is_some()
         {
-            return Err(AdmissionError::Phase);
+            return Err(AdmissionError::phase());
         }
         if matches!(recovery.phase, Phase::RollbackReady) {
             match recovery.failed.kind {
@@ -814,7 +816,7 @@ impl Rel99Admission {
             return Err(AdmissionError::Resources(rejected.error));
         }
         if radio.dedicated_route(identity.ue) != Some(identity) {
-            return Err(AdmissionError::Identity);
+            return Err(AdmissionError::identity());
         }
         let failed = entry
             .lifecycle

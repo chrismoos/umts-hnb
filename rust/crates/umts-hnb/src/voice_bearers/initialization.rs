@@ -41,10 +41,45 @@ pub enum Error {
         )]
         WireError,
     ),
-    Mapping,
-    Unsupported,
-    Capacity,
+    Mapping(
+        #[expect(
+            dead_code,
+            reason = "Retains typed failure context for Debug diagnostics."
+        )]
+        crate::failure_site::FailureSite,
+    ),
+    Unsupported(
+        #[expect(
+            dead_code,
+            reason = "Retains typed failure context for Debug diagnostics."
+        )]
+        crate::failure_site::FailureSite,
+    ),
+    Capacity(
+        #[expect(
+            dead_code,
+            reason = "Retains typed failure context for Debug diagnostics."
+        )]
+        crate::failure_site::FailureSite,
+    ),
     Rate,
+}
+
+impl Error {
+    #[track_caller]
+    pub(crate) fn mapping() -> Self {
+        Self::Mapping(crate::failure_site::FailureSite::here())
+    }
+
+    #[track_caller]
+    pub(crate) fn unsupported() -> Self {
+        Self::Unsupported(crate::failure_site::FailureSite::here())
+    }
+
+    #[track_caller]
+    pub(crate) fn capacity() -> Self {
+        Self::Capacity(crate::failure_site::FailureSite::here())
+    }
 }
 
 #[derive(Debug)]
@@ -129,7 +164,7 @@ pub fn contract_from_rab(
     let mut requested = Vec::new();
     requested
         .try_reserve_exact(rab.combinations.len())
-        .map_err(|_| Error::Capacity)?;
+        .map_err(|_| Error::capacity())?;
     requested.extend(rab.combinations.iter().map(|row| row.subflow_bits.clone()));
     Ok(Contract {
         requested: requested.into_boxed_slice(),
@@ -137,7 +172,7 @@ pub fn contract_from_rab(
             .first
             .user_plane
             .as_ref()
-            .ok_or(Error::Mapping)?
+            .ok_or(Error::mapping())?
             .version_mask(),
         guaranteed: rab.guaranteed,
         interval_ms: validated.interval_ms,
@@ -157,8 +192,8 @@ fn checked<'a>(
     implemented: Versions,
 ) -> Result<Checked<'a>, Error> {
     request.validate_new(Domain::Cs).map_err(Error::Protocol)?;
-    let parameters = request.first.parameters.as_ref().ok_or(Error::Mapping)?;
-    let user_plane = request.first.user_plane.as_ref().ok_or(Error::Mapping)?;
+    let parameters = request.first.parameters.as_ref().ok_or(Error::mapping())?;
+    let user_plane = request.first.user_plane.as_ref().ok_or(Error::mapping())?;
     if let Some(ie) = parameters
         .unknown_extension_ies()
         .find(|ie| ie.criticality == Criticality::Reject)
@@ -179,24 +214,24 @@ fn checked<'a>(
             .enumerate()
             .any(|(index, id)| BearerId::new(*id).is_err() || rab.bearers[..index].contains(id))
     {
-        return Err(Error::Mapping);
+        return Err(Error::mapping());
     }
     let count = parameters.combination_count();
     if count == 0 || count > MAX_REQUESTED_COMBINATIONS {
-        return Err(Error::Capacity);
+        return Err(Error::capacity());
     }
     if rab.combinations.len() != count {
-        return Err(Error::Mapping);
+        return Err(Error::mapping());
     }
-    let admitted_versions = rab.circuit_versions.ok_or(Error::Mapping)?;
+    let admitted_versions = rab.circuit_versions.ok_or(Error::mapping())?;
     if admitted_versions == 0 || admitted_versions & !user_plane.version_mask() != 0 {
-        return Err(Error::Mapping);
+        return Err(Error::mapping());
     }
     let versions = Versions::new(admitted_versions)
         .map_err(Error::Wire)?
         .intersection(implemented)
-        .ok_or(Error::Unsupported)?;
-    let frames = match rab.circuit_interval.ok_or(Error::Mapping)? {
+        .ok_or(Error::unsupported())?;
+    let frames = match rab.circuit_interval.ok_or(Error::mapping())? {
         TransportInterval::Ms10 => 1,
         TransportInterval::Ms20 => 2,
         TransportInterval::Ms40 => 4,
@@ -205,7 +240,7 @@ fn checked<'a>(
     let interval_ms = frames * FRAME_MILLISECONDS;
     let maximum = [rab.maximum.uplink(), rab.maximum.downlink()];
     if maximum.iter().any(Option::is_none) {
-        return Err(Error::Unsupported);
+        return Err(Error::unsupported());
     }
     let mut largest = 0;
     let mut largest_bits = 0;
@@ -213,7 +248,7 @@ fn checked<'a>(
         if *row != parameters.combination(index).map_err(Error::Protocol)?
             || row.subflow_bits.len() != rab.bearers.len()
         {
-            return Err(Error::Mapping);
+            return Err(Error::mapping());
         }
         let bits: u128 = row.subflow_bits.iter().map(|bits| u128::from(*bits)).sum();
         let payload = bits * MILLISECONDS_PER_SECOND;
@@ -263,20 +298,21 @@ pub fn from_rab(
     } = checked(rab, request, implemented)?;
     let count = rab.combinations.len();
     if count > MAX_RFCIS {
-        return Err(Error::Capacity);
+        return Err(Error::capacity());
     }
     // TS 25.415 6.5.2.1 recommends the lowest version sufficient for the initialization information.
     let encoding = ModeVersion::new(
-        u8::try_from(versions.mask().trailing_zeros()).map_err(|_| Error::Unsupported)?
+        u8::try_from(versions.mask().trailing_zeros()).map_err(|_| Error::unsupported())?
             + FIRST_VERSION,
     )
     .map_err(Error::Wire)?;
     let mut rows = Vec::new();
-    rows.try_reserve_exact(count).map_err(|_| Error::Capacity)?;
+    rows.try_reserve_exact(count)
+        .map_err(|_| Error::capacity())?;
     for index in std::iter::once(largest).chain((0..count).filter(|index| *index != largest)) {
         rows.push(
             Combination::new(
-                Rfci::new(u8::try_from(index).map_err(|_| Error::Capacity)?)
+                Rfci::new(u8::try_from(index).map_err(|_| Error::capacity())?)
                     .map_err(Error::Wire)?,
                 &rab.combinations[index].subflow_bits,
                 None,
@@ -443,12 +479,12 @@ mod tests {
         assert_eq!(result.encoding.number(), 2);
         assert!(matches!(
             from_rab(&plan, &request, Versions::new(1).unwrap()),
-            Err(Error::Unsupported)
+            Err(Error::Unsupported(_))
         ));
         plan.circuit_versions = Some(4);
         assert!(matches!(
             from_rab(&plan, &request, Versions::new(7).unwrap()),
-            Err(Error::Mapping)
+            Err(Error::Mapping(_))
         ));
     }
 
@@ -471,7 +507,7 @@ mod tests {
             }
             assert!(matches!(
                 from_rab(&modified, &request, Versions::new(3).unwrap()),
-                Err(Error::Mapping)
+                Err(Error::Mapping(_))
             ));
         }
     }
@@ -502,7 +538,7 @@ mod tests {
         let (plan, request) = fixture(&rows, true);
         assert!(matches!(
             from_rab(&plan, &request, Versions::new(3).unwrap()),
-            Err(Error::Capacity)
+            Err(Error::Capacity(_))
         ));
         let rows = vec![&[81, 103, 60][..]; MAX_RFCIS];
         let (plan, request) = fixture(&rows, true);
@@ -693,7 +729,7 @@ mod tests {
         );
         assert!(matches!(
             from_rab(&plan, &request, Versions::new(3).unwrap()),
-            Err(Error::Capacity)
+            Err(Error::Capacity(_))
         ));
         request.first.user_plane = Some(UserPlane::new(Mode::PredefinedSdu, 2).unwrap());
         let strict =

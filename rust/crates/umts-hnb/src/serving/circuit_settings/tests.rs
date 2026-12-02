@@ -94,6 +94,6 @@ fn mismatched_rab_does_not_consume_source_and_exhaustion_is_checked() {
     assert_eq!(plan.settings(&rab, &request).unwrap().source.ssrc, u32::MAX);
     assert!(matches!(
         plan.settings(&rab, &request),
-        Err(InitialCircuitError::Capacity)
+        Err(InitialCircuitError::Capacity(_))
     ));
 }

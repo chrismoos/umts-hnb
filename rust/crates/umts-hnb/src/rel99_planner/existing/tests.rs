@@ -156,7 +156,7 @@ fn active_inventory_must_account_for_every_prior_user_bearer_once() {
             &limits(),
             &policy
         ),
-        Err(Error::Identity)
+        Err(Error::Identity(_))
     ));
     let mut duplicate = initial.rabs().to_vec();
     duplicate.push(duplicate[0].clone());
@@ -168,7 +168,7 @@ fn active_inventory_must_account_for_every_prior_user_bearer_once() {
             &limits(),
             &policy
         ),
-        Err(Error::Identity)
+        Err(Error::Identity(_))
     ));
     let mut wrong = initial.rabs().to_vec();
     wrong[0].domain = CnDomain::Cs;
@@ -180,7 +180,7 @@ fn active_inventory_must_account_for_every_prior_user_bearer_once() {
             &limits(),
             &policy
         ),
-        Err(Error::Identity)
+        Err(Error::Identity(_))
     ));
     assert!(matches!(
         plan_existing(
@@ -190,7 +190,7 @@ fn active_inventory_must_account_for_every_prior_user_bearer_once() {
             &limits(),
             &policy
         ),
-        Err(Error::Unsupported)
+        Err(Error::Unsupported(_))
     ));
 }
 
@@ -221,7 +221,7 @@ fn empty_requests_and_exhausted_combination_budgets_leave_the_active_plan_unchan
             &limits(),
             &policy
         ),
-        Err(Error::Capacity)
+        Err(Error::Capacity(_))
     ));
     policy.maximum_combinations = count(1);
     assert!(
