@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-04
+
 - Improved logging for bearer setup failures.
 - Voice and data now work on handsets that omit their simultaneous HSDPA and DCH limits (iPhone 3GS).
 
